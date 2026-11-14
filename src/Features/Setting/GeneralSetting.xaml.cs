@@ -14,7 +14,7 @@ public sealed partial class GeneralSetting : PageBase
 
     private readonly (string? Code, string Label)[] _languageOptions = AnnouncementLanguageSettings.Options;
 
-    private bool _restoring;
+    private bool _restoring = true;
 
 
     public GeneralSetting()
@@ -40,16 +40,31 @@ public sealed partial class GeneralSetting : PageBase
 
     private void Radio_CloseOption_Checked(object sender, RoutedEventArgs e)
     {
+
+        if (_restoring)
+        {
+            return;
+        }
         AppConfig.SetConfig("CloseWindowAction", Radio_CloseToTray.IsChecked == true ? "Tray" : "Exit");
+
+        AppConfig.SetConfig("CloseWindowAsked", "1");
     }
 
     private void Radio_LaunchOption_Checked(object sender, RoutedEventArgs e)
     {
+        if (_restoring)
+        {
+            return;
+        }
         AppConfig.SetConfig("StartGameWindowAction", Radio_LaunchToTray.IsChecked == true ? "Tray" : "None");
     }
 
     private void Radio_ExitOption_Checked(object sender, RoutedEventArgs e)
     {
+        if (_restoring)
+        {
+            return;
+        }
         string value = Radio_ExitKeepHidden.IsChecked == true ? "KeepHidden"
             : Radio_ExitCloseLauncher.IsChecked == true ? "CloseLauncher" : "Restore";
         AppConfig.SetConfig("AfterGameExitWindowAction", value);

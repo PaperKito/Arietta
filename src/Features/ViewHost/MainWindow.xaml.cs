@@ -5,6 +5,7 @@ using Arietta.Frameworks;
 using Arietta.Localization;
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using Windows.Graphics;
 
 namespace Arietta.Features.ViewHost;
@@ -53,22 +54,19 @@ public sealed partial class MainWindow : WindowEx
 
         AppWindow.Closing += (s, e) =>
         {
+            if (AppConfig.GetConfig("CloseWindowAsked") != "1")
+            {
+                e.Cancel = true;
+                AskCloseActionOnce();
+                return;
+            }
             if (AppConfig.GetConfig("CloseWindowAction") != "Exit")
             {
                 e.Cancel = true;
-                if (string.IsNullOrEmpty(AppConfig.GetConfig("CloseWindowAction")))
-                {
-                    AskCloseActionOnce();
-                }
-                else
-                {
-                    Hide();
-                }
+                Hide();
+                return;
             }
-            else
-            {
-                App.Current.ExitApp();
-            }
+            App.Current.ExitApp();
         };
     }
 
@@ -90,6 +88,8 @@ public sealed partial class MainWindow : WindowEx
             if (dialog.Confirmed)
             {
                 AppConfig.SetConfig("CloseWindowAction", dialog.ExitOnConfirm ? "Exit" : "Tray");
+
+                AppConfig.SetConfig("CloseWindowAsked", "1");
                 if (dialog.ExitOnConfirm)
                 {
                     App.Current.ExitApp();

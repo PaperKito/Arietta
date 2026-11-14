@@ -63,6 +63,7 @@ public partial class App : Application
             return;
         }
 
+        Features.GamePacks.GamePackService.Reload();
         m_MainWindow = new MainWindow();
         m_MainWindow.Activate();
 
@@ -71,19 +72,6 @@ public partial class App : Application
         ShowWhatsNewIfJustUpdated();
 
         _ = Features.Setting.SelfUpdateService.AutoCheckAsync();
-
-        if (AppConfig.CommandLineArgs.Contains("--fake-update"))
-        {
-            var fakeTimer = new System.Timers.Timer(3000) { AutoReset = false };
-            fakeTimer.Elapsed += (_, _) => ShowUpdateDialog(new Features.Setting.SelfUpdateInfo(
-                "9.9.9", "https://github.com/PaperKito/Arietta/releases/latest",
-                "## Arietta v9.9.9（模拟更新）\n" +
-                "- 模拟用的假版本说明，Markdown 渲染预览\n" +
-                "- 支持**加粗**、[链接](https://github.com)与列表\n" +
-                "- 点「立即更新」在开发树只会提示开发布局，不会真下载",
-                "https://example.invalid/Arietta-portable.zip", 0, null));
-            fakeTimer.Start();
-        }
 
         if (AppConfig.CommandLineArgs.Contains("--fake-space-check")
             || Features.GameLauncher.SpaceCheckDialog.HasSimConfig())

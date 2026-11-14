@@ -22,6 +22,8 @@ internal static class BackgroundAccentService
 
     private const uint DecodeWidth = 128;
 
+    private const int MaxCacheEntries = 64;
+
     private static Color? _appliedColor;
 
     private static bool _appliedColorKnown;
@@ -31,11 +33,12 @@ internal static class BackgroundAccentService
         _ = Task.Run(async () =>
         {
             Color? color = null;
+            bool fromCache = false;
             try
             {
                 if (!string.IsNullOrWhiteSpace(accentSourcePath) && File.Exists(accentSourcePath))
                 {
-                    color = await GetAccentColorAsync(accentSourcePath);
+                    (color, fromCache) = await GetAccentColorAsync(accentSourcePath);
                 }
             }
             catch (Exception ex)
@@ -61,9 +64,10 @@ internal static class BackgroundAccentService
                     MainWindow? window = MainWindow.Current;
                     window?.ChangeAccentColor();
 
-                    _logger.LogInformation("Background accent color {Color} (from {Source}); {Resolved}",
+                    _logger.LogInformation("Background accent color {Color} (from {Source}, cache={FromCache}); {Resolved}",
                                            ToHex(effective),
-                                           accentSourcePath ?? "无（还原默认）",
+                                           accentSourcePath ?? "none (default restored)",
+                                           fromCache,
                                            AccentColorHelper.DescribeResolvedAccent());
                 }
                 catch (Exception ex)
@@ -85,23 +89,56 @@ internal static class BackgroundAccentService
 
     public static void Invalidate(string filePath)
     {
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return;
+        }
         lock (_cacheLock)
         {
-            _cache.Remove(filePath);
+            string prefix = filePath + "|";
+            List<string> stale = [];
+            foreach (string key in _cache.Keys)
+            {
+                if (string.Equals(key, filePath, StringComparison.OrdinalIgnoreCase)
+                    || key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    stale.Add(key);
+                }
+            }
+            foreach (string key in stale)
+            {
+                _cache.Remove(key);
+            }
         }
     }
 
 
     private static string ToHex(Color color) => $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
 
-
-    private static async Task<Color?> GetAccentColorAsync(string filePath)
+    private static string BuildCacheKey(string filePath)
     {
+        try
+        {
+            FileInfo info = new(filePath);
+            return info.Exists
+                ? $"{filePath}|{info.LastWriteTimeUtc.Ticks}|{info.Length}"
+                : filePath;
+        }
+        catch
+        {
+            return filePath;
+        }
+    }
+
+
+    private static async Task<(Color? Color, bool FromCache)> GetAccentColorAsync(string filePath)
+    {
+        string key = BuildCacheKey(filePath);
         lock (_cacheLock)
         {
-            if (_cache.TryGetValue(filePath, out Color cached))
+            if (_cache.TryGetValue(key, out Color cached))
             {
-                return cached;
+                return (cached, true);
             }
         }
 
@@ -127,10 +164,14 @@ internal static class BackgroundAccentService
         {
             lock (_cacheLock)
             {
-                _cache[filePath] = value;
+                if (_cache.Count >= MaxCacheEntries)
+                {
+                    _cache.Clear();
+                }
+                _cache[key] = value;
             }
         }
-        return color;
+        return (color, false);
     }
 
 }
