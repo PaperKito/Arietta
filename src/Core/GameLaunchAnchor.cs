@@ -4,11 +4,11 @@ namespace Arietta.Core;
 
 internal static class GameLaunchAnchor
 {
-    private static readonly ConcurrentDictionary<GameBiz, int> _anchors = new();
+    private static readonly ConcurrentDictionary<string, int> _anchors = new();
 
-    public static void Set(GameBiz biz, int pid) => _anchors[biz] = pid;
+    public static void Set(string key, int pid) => _anchors[key] = pid;
 
-    public static int Get(GameBiz biz) => _anchors.TryGetValue(biz, out int pid) ? pid : 0;
+    public static int Get(string key) => _anchors.TryGetValue(key, out int pid) ? pid : 0;
 
-    public static void Clear(GameBiz biz) => _anchors.TryRemove(biz, out _);
+    public static void Clear(string key) => _anchors.TryRemove(key, out _);
 }

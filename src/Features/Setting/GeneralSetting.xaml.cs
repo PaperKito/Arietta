@@ -2,6 +2,8 @@
 using Microsoft.UI.Xaml.Controls;
 using Arietta.Features.GameLauncher;
 using Arietta.Features.GachaLog;
+using Arietta.Features.GamePacks;
+using Arietta.Features.ViewHost;
 using Arietta.Frameworks;
 using Arietta.Localization;
 using System;
@@ -16,6 +18,19 @@ public sealed partial class GeneralSetting : PageBase
 
     private bool _restoring = true;
 
+    public string SmallSizeText => FormatSize(WindowSizeTier.Small);
+
+    public string MediumSizeText => FormatSize(WindowSizeTier.Medium);
+
+    public string LargeSizeText => FormatSize(WindowSizeTier.Large);
+
+
+    private static string FormatSize(WindowSizeTier tier)
+    {
+        var (width, height) = WindowSizeSettings.GetSize(tier);
+        return $"{width} × {height}";
+    }
+
 
     public GeneralSetting()
     {
@@ -23,6 +38,8 @@ public sealed partial class GeneralSetting : PageBase
         _restoring = true;
 
         ComboBox_Language.SelectedIndex = Math.Max(0, Array.FindIndex(_languageOptions, o => o.Code == AnnouncementLanguageSettings.Selected));
+
+        ComboBox_WindowSize.SelectedIndex = (int)WindowSizeSettings.Current;
 
         Radio_CloseToTray.IsChecked = AppConfig.GetConfig("CloseWindowAction") != "Exit";
         Radio_ExitApp.IsChecked = AppConfig.GetConfig("CloseWindowAction") == "Exit";
@@ -35,6 +52,20 @@ public sealed partial class GeneralSetting : PageBase
         Radio_ExitKeepHidden.IsChecked = afterExit == "KeepHidden";
         Radio_ExitCloseLauncher.IsChecked = afterExit == "CloseLauncher";
         _restoring = false;
+    }
+
+    private void ComboBox_WindowSize_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_restoring)
+        {
+            return;
+        }
+        int index = ComboBox_WindowSize.SelectedIndex;
+        if (index < 0)
+        {
+            return;
+        }
+        WindowSizeSettings.Set((WindowSizeTier)index);
     }
 
 
@@ -97,6 +128,8 @@ public sealed partial class GeneralSetting : PageBase
         AnnouncementLanguageSettings.SetSelected(code);
 
         GachaLanguageSettings.SetSelected(code);
+
+        PackGachaPage.ResetAllPackGachaLanguages();
         GameNoticeService.InvalidateCache();
 
         GameLauncherSettingDialog.RaiseAnnouncementSettingChanged();

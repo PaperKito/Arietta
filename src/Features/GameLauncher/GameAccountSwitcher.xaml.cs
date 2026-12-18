@@ -1,12 +1,16 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Arietta.Core;
+using Arietta.Features.GamePacks;
 using Arietta.Helpers;
 using Arietta.Localization;
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace Arietta.Features.GameLauncher;
@@ -64,6 +68,33 @@ public sealed partial class GameAccountSwitcher : UserControl
         }
     }
 
+    public GamePack? CurrentPack
+    {
+        get;
+        set
+        {
+            if (SetProperty(ref field, value))
+            {
+                OnPropertyChanged(nameof(EditToolTip));
+                if (Button_Edit is not null)
+                {
+                    Button_Edit.Flyout = IsPackMode ? null : Flyout_AccountInfo;
+                }
+                RefreshRunningState();
+                if (IsPackMode)
+                {
+                    UpdateAccounts();
+                }
+            }
+        }
+    }
+
+    private bool IsPackMode => CurrentPack?.Capabilities.Accounts == true;
+
+    public string EditToolTip => IsPackMode
+        ? Lang.Instance.AccountSwitcher_SaveAccount
+        : Lang.Instance.AccountSwitcher_AccountInfo;
+
 
     public List<KrSdkAccount> AccountList { get; set => SetProperty(ref field, value); }
 
@@ -84,15 +115,23 @@ public sealed partial class GameAccountSwitcher : UserControl
     public bool CanSwitchAccount { get; set => SetProperty(ref field, value); }
 
 
-    private static bool ShouldHideForPack()
+    private bool ShouldHideForPack()
     {
-        Core.GamePack? pack = Features.ViewHost.MainView.CurrentGameEntry?.Pack;
+        GamePack? pack = CurrentPack ?? Features.ViewHost.MainView.CurrentGameEntry?.Pack;
         return pack is not null && !pack.Capabilities.Accounts;
     }
 
 
     public void UpdateAccounts()
     {
+        if (IsPackMode)
+        {
+
+            Button_Edit.Flyout = null;
+            _ = LoadPackAccountsAsync();
+            return;
+        }
+        Button_Edit.Flyout = Flyout_AccountInfo;
 
         _ = UpdateAccountsAsync();
     }
@@ -153,6 +192,122 @@ public sealed partial class GameAccountSwitcher : UserControl
         }
     }
 
+    private async Task LoadPackAccountsAsync()
+    {
+        GamePack? pack = CurrentPack;
+        if (pack is null || _refreshing)
+        {
+            return;
+        }
+        _refreshing = true;
+        try
+        {
+            JsonElement result = await GamePackService.RunProviderAsync(
+                pack, "accounts", new { server = pack.ServerCode }, 10);
+            var accounts = new List<KrSdkAccount>();
+            string currentId = "";
+            if (result.ValueKind == JsonValueKind.Object
+                && result.TryGetProperty("accounts", out JsonElement list)
+                && list.ValueKind == JsonValueKind.Array)
+            {
+                int index = 0;
+                foreach (JsonElement entry in list.EnumerateArray())
+                {
+                    string id = JsonStr(entry, "id");
+                    if (id.Length == 0)
+                    {
+                        continue;
+                    }
+                    string name = JsonStr(entry, "name");
+                    string uid = JsonStr(entry, "uid");
+                    string display = JsonStr(entry, "display");
+                    if (name.Length == 0 && uid.Length == 0)
+                    {
+                        name = display.Length > 0 ? display : $"#{++index}";
+                    }
+                    bool current = entry.ValueKind == JsonValueKind.Object
+                        && entry.TryGetProperty("current", out JsonElement flag)
+                        && flag.ValueKind == JsonValueKind.True;
+                    accounts.Add(new KrSdkAccount
+                    {
+                        Cuid = id,
+                        Nickname = name,
+                        RoleId = uid,
+                        RoleName = name,
+                    });
+                    if (current)
+                    {
+                        currentId = id;
+                    }
+                }
+            }
+            _currentCuid = currentId;
+            AccountList = accounts;
+            SelectAccount = accounts.FirstOrDefault(a => a.Cuid == currentId) ?? accounts.FirstOrDefault();
+            ShowUnsavedHint = false;
+            UpdateCanSwitch();
+        }
+        catch (Exception ex)
+        {
+            AppConfig.GetLogger("GamePack").LogWarning(ex, "Pack account list load failed");
+            InAppToast.MainWindow?.Error(ex, Lang.Instance.AccountSwitcher_AccountInfo);
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private async Task SwitchPackAccountAsync(KrSdkAccount account)
+    {
+        GamePack? pack = CurrentPack;
+        if (pack is null)
+        {
+            return;
+        }
+        try
+        {
+            await GamePackService.RunProviderAsync(
+                pack, "account-switch", new { account = account.Cuid, server = pack.ServerCode }, 10);
+            await LoadPackAccountsAsync();
+        }
+        catch (Exception ex)
+        {
+            AppConfig.GetLogger("GamePack").LogWarning(ex, "Pack account switch failed");
+            InAppToast.MainWindow?.Error(ex, Lang.Instance.AccountSwitcher_SwitchAccount);
+        }
+    }
+
+    private async void Button_Edit_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsPackMode)
+        {
+            return;
+        }
+        GamePack? pack = CurrentPack;
+        if (pack is null)
+        {
+            return;
+        }
+        try
+        {
+            await GamePackService.RunProviderAsync(
+                pack, "account-save", new { server = pack.ServerCode }, 10);
+            await LoadPackAccountsAsync();
+        }
+        catch (Exception ex)
+        {
+            AppConfig.GetLogger("GamePack").LogWarning(ex, "Pack account save failed");
+            InAppToast.MainWindow?.Error(ex, Lang.Instance.AccountSwitcher_SaveAccount);
+        }
+    }
+
+    private static string JsonStr(JsonElement obj, string name)
+        => obj.ValueKind == JsonValueKind.Object
+           && obj.TryGetProperty(name, out JsonElement value)
+           && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? "" : "";
+
     private List<KrSdkAccount> FilterByRole(Core.GameBiz biz, List<KrSdkAccount> accounts)
     {
         if (accounts.Count == 0)
@@ -197,6 +352,11 @@ public sealed partial class GameAccountSwitcher : UserControl
 
             if (SelectAccount is not null && CanSwitchAccount && !IsGameRunning)
             {
+                if (IsPackMode)
+                {
+                    _ = SwitchPackAccountAsync(SelectAccount);
+                    return;
+                }
                 KrSdkAccountService.SwitchTo(CurrentGameBiz, SelectAccount.Cuid);
                 _currentCuid = SelectAccount.Cuid;
                 CanSwitchAccount = false;

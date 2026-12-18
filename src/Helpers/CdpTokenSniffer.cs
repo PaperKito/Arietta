@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Arietta.Localization;
 
 namespace Arietta.Helpers;
 
@@ -40,10 +41,10 @@ public sealed class CdpTokenSniffer : IAsyncDisposable
         }
         catch (Exception e)
         {
-            Log?.Invoke($"页面刷新失败（不影响抓取，可手动切换页面）：{e.Message}");
+            Log?.Invoke(string.Format(Lang.Instance.Cdp_PageRefreshFailed, e.Message));
         }
 
-        Log?.Invoke($"CDP 已连接：{webSocketDebuggerUrl}");
+        Log?.Invoke(string.Format(Lang.Instance.Cdp_Connected, webSocketDebuggerUrl));
         _ = ReceiveLoopAsync();
     }
 
@@ -100,7 +101,7 @@ public sealed class CdpTokenSniffer : IAsyncDisposable
         catch (OperationCanceledException) { }
         catch (Exception e)
         {
-            Log?.Invoke($"CDP 连接断开：{e.Message}");
+            Log?.Invoke(string.Format(Lang.Instance.Cdp_Disconnected, e.Message));
         }
         finally
         {
@@ -141,7 +142,7 @@ public sealed class CdpTokenSniffer : IAsyncDisposable
         }
         catch (Exception e)
         {
-            Log?.Invoke($"解析 CDP 消息失败：{e.Message}");
+            Log?.Invoke(string.Format(Lang.Instance.Cdp_ParseFailed, e.Message));
         }
     }
 
@@ -172,7 +173,7 @@ public sealed class CdpTokenSniffer : IAsyncDisposable
                     if (did.Length > 0)
                     {
                         DidCaptured?.Invoke(did);
-                        Log?.Invoke($"捕获 did：{did}");
+                        Log?.Invoke(string.Format(Lang.Instance.Cdp_DidCaptured, did));
                     }
                 }
                 else if (string.Equals(header.Name, "token", StringComparison.OrdinalIgnoreCase) && header.Value.ValueKind == JsonValueKind.String)
@@ -182,7 +183,7 @@ public sealed class CdpTokenSniffer : IAsyncDisposable
                     if (token.Length > 0)
                     {
                         TokenCaptured?.Invoke(token);
-                        Log?.Invoke("捕获 token");
+                        Log?.Invoke(Lang.Instance.Cdp_TokenCaptured);
                     }
                 }
             }
@@ -190,7 +191,7 @@ public sealed class CdpTokenSniffer : IAsyncDisposable
 
         if (hasDid && hasToken)
         {
-            Log?.Invoke("已同时捕获 did 和 token");
+            Log?.Invoke(Lang.Instance.Cdp_BothCaptured);
         }
 
         if (paramsEl.TryGetProperty("requestId", out var idEl))
@@ -199,7 +200,7 @@ public sealed class CdpTokenSniffer : IAsyncDisposable
             {
                 _trackedRequests[idEl.GetString() ?? ""] = url;
             }
-            Log?.Invoke($"捕获库街区请求：{url}");
+            Log?.Invoke(string.Format(Lang.Instance.Cdp_RequestCaptured, url));
         }
     }
 
@@ -236,7 +237,7 @@ public sealed class CdpTokenSniffer : IAsyncDisposable
         }
         catch (Exception e)
         {
-            Log?.Invoke($"读取响应体失败：{e.Message}");
+            Log?.Invoke(string.Format(Lang.Instance.Cdp_ResponseBodyFailed, e.Message));
         }
     }
 
@@ -266,7 +267,7 @@ public sealed class CdpTokenSniffer : IAsyncDisposable
                 if (userId.Length > 0 && userId != "0")
                 {
                     UserIdCaptured?.Invoke(userId);
-                    Log?.Invoke($"捕获 userId：{userId}");
+                    Log?.Invoke(string.Format(Lang.Instance.Cdp_UserIdCaptured, userId));
                 }
             }
         }

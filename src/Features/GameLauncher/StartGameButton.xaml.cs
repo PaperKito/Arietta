@@ -234,6 +234,16 @@ public sealed partial class StartGameButton : UserControl
             DownloadSpeedText = "";
             RemainTimeText = Remain(p.TotalFiles - p.CompletedFiles, p.SpeedFilesPerSec);
         }
+        else if (p.Phase is DownloadPhase.Verifying && p.TotalBytes > 0)
+        {
+
+            double byteProgress = Math.Clamp((double)p.ReceivedBytes / p.TotalBytes, 0, 1);
+            ProgressRingValue = (int)(byteProgress * 100);
+            ProgressPercentText = $"{byteProgress:P1}";
+            DownloadBytesText = "";
+            DownloadSpeedText = ToSpeedText(p.SpeedBytesPerSec);
+            RemainTimeText = Remain(p.TotalBytes - p.ReceivedBytes, p.SpeedBytesPerSec);
+        }
         else if ((p.Phase is DownloadPhase.Applying or DownloadPhase.Patching) && p.TotalFiles > 0)
         {
 

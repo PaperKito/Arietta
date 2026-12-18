@@ -1,6 +1,7 @@
 ﻿using Microsoft.Extensions.Logging;
 using Arietta.Core;
 using Arietta.Helpers;
+using Arietta.Features.GamePacks;
 using Arietta.Localization;
 using System;
 using System.Collections.Generic;
@@ -50,6 +51,8 @@ public sealed class DynamicBackgroundLocal
     public long Size { get; init; }
 }
 
+internal sealed record BgSource(string VideoUrl, string? PosterUrl, string? Id);
+
 public static class DynamicBackgroundStore
 {
 
@@ -70,6 +73,18 @@ public static class DynamicBackgroundStore
     public const string FpsCapConfigKey = "DynBgFpsCap";
 
     public const string QualityConfigKey = "DynBgQuality";
+
+    public static int ParseQualityPercent(string? raw)
+    {
+        int pct = raw switch
+        {
+            "auto" or "high" => 100,
+            "medium" => 67,
+            "low" => 50,
+            _ => int.TryParse(raw, out int v) ? v : 100,
+        };
+        return Math.Clamp((pct + 12) / 25 * 25, 25, 100);
+    }
 
     public const string PauseOnGameConfigKey = "DynBgPauseOnGame";
 
@@ -174,6 +189,19 @@ public static class DynamicBackgroundStore
         }
     }
 
+    public static string? GetPosterPath(GameBiz biz)
+    {
+        try
+        {
+            string path = Path.Combine(GetFolder(biz), PosterFileName);
+            return File.Exists(path) && new FileInfo(path).Length > 0 ? path : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static Meta? ReadMeta(string folder)
     {
         try
@@ -213,7 +241,8 @@ public static class DynamicBackgroundStore
         IProgress<double>? progress = null,
         CancellationToken ct = default)
     {
-        if (!KuroLauncherBackgroundClient.CanFetch(biz))
+        bool kuro = KuroLauncherBackgroundClient.CanFetch(biz);
+        if (!kuro && TryGetPackEntry(biz) is null)
         {
             return new DynamicBackgroundUpdateResult { Kind = DynamicBackgroundUpdateKind.NotSupported };
         }
@@ -230,56 +259,96 @@ public static class DynamicBackgroundStore
 
         try
         {
-            var info = await KuroLauncherBackgroundClient.GetBackgroundAsync(biz, ct);
-            if (info?.BackgroundFile is not { Length: > 0 })
-            {
-                return new DynamicBackgroundUpdateResult
-                {
-                    Kind = DynamicBackgroundUpdateKind.Failed,
-                    Message = "API returned no background URL",
-                };
-            }
-            if (!info.IsVideo)
-            {
 
-                return new DynamicBackgroundUpdateResult
+            BgSource source;
+            KuroBackgroundInfo? kuroInfo = null;
+            if (kuro)
+            {
+                kuroInfo = await KuroLauncherBackgroundClient.GetBackgroundAsync(biz, ct);
+                if (kuroInfo?.BackgroundFile is not { Length: > 0 })
                 {
-                    Kind = DynamicBackgroundUpdateKind.Failed,
-                    Message = $"Unsupported background file type {info.BackgroundFileType}",
-                };
+                    return new DynamicBackgroundUpdateResult
+                    {
+                        Kind = DynamicBackgroundUpdateKind.Failed,
+                        Message = "API returned no background URL",
+                    };
+                }
+                if (!kuroInfo.IsVideo)
+                {
+
+                    return new DynamicBackgroundUpdateResult
+                    {
+                        Kind = DynamicBackgroundUpdateKind.Failed,
+                        Message = $"Unsupported background file type {kuroInfo.BackgroundFileType}",
+                    };
+                }
+                source = new BgSource(kuroInfo.BackgroundFile!, kuroInfo.FirstFrameImage, kuroInfo.BackgroundId);
+            }
+            else
+            {
+                source = await GetPackSourceAsync(biz, ct)
+                    ?? throw new InvalidOperationException("provider 没有返回背景地址。");
+                if (!IsVideoUrl(source.VideoUrl))
+                {
+
+                    return new DynamicBackgroundUpdateResult
+                    {
+                        Kind = DynamicBackgroundUpdateKind.Failed,
+                        Message = $"Unsupported background url {source.VideoUrl}",
+                    };
+                }
             }
 
+            string folder = GetFolder(biz);
             var local = GetLocal(biz);
             if (!force && local is not null &&
-                string.Equals(local.Source, info.BackgroundFile, StringComparison.OrdinalIgnoreCase))
+                string.Equals(local.Source, source.VideoUrl, StringComparison.OrdinalIgnoreCase))
             {
 
                 MarkChecked(biz);
-                await TrySyncSlogansAsync(biz, info, versionChanged: false, ct);
+                if (kuroInfo is not null)
+                {
+                    await TrySyncSlogansAsync(biz, kuroInfo, versionChanged: false, ct);
+                }
+
+                CleanupOldVideos(folder, Path.GetFileName(local.VideoPath));
                 Log.LogInformation("Kuro background {Biz} up to date ({Size} bytes)", biz, local.Size);
                 return new DynamicBackgroundUpdateResult
                 {
                     Kind = DynamicBackgroundUpdateKind.UpToDate,
                     Size = local.Size,
-                    Message = info.BackgroundId ?? "",
+                    Message = source.Id ?? "",
                 };
             }
 
-            string folder = GetFolder(biz);
             Directory.CreateDirectory(folder);
 
-            string destFile = $"bg-{info.BackgroundId}-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}.mp4";
+            string destFile = $"bg-{source.Id}-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}.mp4";
+            string destPath = Path.Combine(folder, destFile);
             long size = await KuroLauncherBackgroundClient.DownloadAsync(
-                info.BackgroundFile!, Path.Combine(folder, destFile), progress, ct);
+                source.VideoUrl, destPath, progress, ct);
+
+            bool reusedExisting = false;
+            if (local is not null && !string.Equals(local.VideoPath, destPath, StringComparison.OrdinalIgnoreCase)
+                && await KuroLauncherBackgroundClient.FilesHaveSameContentAsync(local.VideoPath, destPath, ct))
+            {
+                try { File.Delete(destPath); } catch { }
+                destFile = Path.GetFileName(local.VideoPath);
+                reusedExisting = true;
+                Log.LogInformation("Kuro background {Biz}: content unchanged, reusing {File}", biz, destFile);
+            }
 
             await KuroLauncherBackgroundClient.TryDownloadAsync(
-                info.FirstFrameImage, Path.Combine(folder, PosterFileName), ct);
+                source.PosterUrl, Path.Combine(folder, PosterFileName), ct);
 
-            WriteMeta(folder, info, size, destFile);
+            WriteMeta(folder, source, size, destFile);
             MarkChecked(biz);
-            Log.LogInformation("Kuro background {Biz} updated: {Size} bytes, id={Id}", biz, size, info.BackgroundId);
+            Log.LogInformation("Kuro background {Biz} updated: {Size} bytes, id={Id}", biz, size, source.Id);
+            if (kuroInfo is not null)
+            {
 
-            await TrySyncSlogansAsync(biz, info, versionChanged: true, ct);
+                await TrySyncSlogansAsync(biz, kuroInfo, versionChanged: !reusedExisting, ct);
+            }
             Updated?.Invoke(null, biz);
 
             CleanupOldVideos(folder, destFile);
@@ -288,7 +357,7 @@ public static class DynamicBackgroundStore
             {
                 Kind = DynamicBackgroundUpdateKind.Updated,
                 Size = size,
-                Message = info.BackgroundId ?? "",
+                Message = source.Id ?? "",
             };
         }
         catch (OperationCanceledException)
@@ -450,12 +519,10 @@ public static class DynamicBackgroundStore
 
         GameBiz first = activeBiz.GetBaseBiz();
         GameBiz second = first == GameBiz.WutheringWaves ? GameBiz.PunishingGrayRaven : GameBiz.WutheringWaves;
-        if (first == GameBiz.External)
-        {
-            first = GameBiz.WutheringWaves;
-            second = GameBiz.PunishingGrayRaven;
-        }
-        foreach (GameBiz biz in new[] { first, second })
+        GameBiz[] targets = first == GameBiz.External
+            ? new[] { GameBiz.External, GameBiz.WutheringWaves, GameBiz.PunishingGrayRaven }
+            : new[] { first, second };
+        foreach (GameBiz biz in targets)
         {
             if (!force && !GameRegistry.IsDynamicBgEnabled(biz))
             {
@@ -555,15 +622,52 @@ public static class DynamicBackgroundStore
         catch { }
     }
 
+    private static GameRegistry.GameEntry? TryGetPackEntry(GameBiz biz)
+    {
+        if (biz.GetBaseBiz() != GameBiz.External)
+        {
+            return null;
+        }
+        GameRegistry.GameEntry entry = GameRegistry.GetEntry(biz);
 
-    private static void WriteMeta(string folder, KuroBackgroundInfo info, long size, string videoFile)
+        return entry.Pack is null ? null : entry;
+    }
+
+    private static async Task<BgSource?> GetPackSourceAsync(GameBiz biz, CancellationToken ct)
+    {
+        GamePack? pack = TryGetPackEntry(biz)?.Pack;
+        if (pack is null || !GamePackService.CanProvide(pack, "background"))
+        {
+            return null;
+        }
+
+        JsonElement result = await GamePackService.RunProviderAsync(
+            pack, "background", new { server = pack.ServerId }, 90);
+        string video = result.TryGetProperty("video", out JsonElement v) ? v.GetString() ?? "" : "";
+        if (video.Length == 0)
+        {
+            return null;
+        }
+        string poster = result.TryGetProperty("poster", out JsonElement p) ? p.GetString() ?? "" : "";
+
+        return new BgSource(video, poster.Length > 0 ? poster : null,
+            Path.GetFileNameWithoutExtension(new Uri(video).AbsolutePath));
+    }
+
+    private static bool IsVideoUrl(string url) =>
+        url.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)
+        || url.EndsWith(".webm", StringComparison.OrdinalIgnoreCase)
+        || url.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase);
+
+
+    private static void WriteMeta(string folder, BgSource source, long size, string videoFile)
     {
         try
         {
             var meta = new Meta
             {
-                Source = info.BackgroundFile,
-                BackgroundId = info.BackgroundId,
+                Source = source.VideoUrl,
+                BackgroundId = source.Id,
                 File = videoFile,
                 UpdatedAt = DateTimeOffset.Now.ToString("o"),
                 Size = size,

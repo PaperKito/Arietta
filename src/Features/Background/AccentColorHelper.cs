@@ -55,6 +55,40 @@ internal static class AccentColorHelper
         }
     }
 
+    public static Color? ParseColor(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+        string hex = text.Trim();
+        if (hex.StartsWith('#'))
+        {
+            hex = hex[1..];
+        }
+        if (hex.Length == 3)
+        {
+            hex = new string(new[] { hex[0], hex[0], hex[1], hex[1], hex[2], hex[2] });
+        }
+        if (hex.Length is not (6 or 8))
+        {
+            return null;
+        }
+        try
+        {
+            if (hex.Length == 6)
+            {
+                hex = "FF" + hex;
+            }
+            uint argb = Convert.ToUInt32(hex, 16);
+            return Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private const int HueBins = 24;
 
     public static Color? GetAccentColor(byte[]? bgra, int width, int height)

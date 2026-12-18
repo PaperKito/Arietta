@@ -263,7 +263,9 @@ public sealed partial class DataTerminalWindow : Window
             ["roleName"] = pgr ? account.PgrRoleName : account.RoleName,
             ["serverName"] = pgr ? account.PgrServerId : "",
             ["headUrl"] = KuroBbsPage.GetDisplayAvatar(account, pgr),
-            ["userName"] = pgr ? account.PgrRoleName : account.RoleName,
+            ["userName"] = string.IsNullOrWhiteSpace(account.UserName)
+                ? (pgr ? account.PgrRoleName : account.RoleName)
+                : account.UserName,
             ["gameId"] = gameId,
             ["storage"] = BuildStorage(account, roleId, serverId, gameId, pgr),
         };
@@ -390,7 +392,7 @@ public sealed partial class DataTerminalWindow : Window
                 ["appVersion"] = "3.1.2",
                 ["os"] = "Android",
                 ["headUrl"] = KuroBbsPage.GetDisplayAvatar(account, pgr),
-                ["userName"] = account.RoleName,
+                ["userName"] = string.IsNullOrWhiteSpace(account.UserName) ? account.RoleName : account.UserName,
                 ["ua"] = "KuroGameBox",
                 ["userId"] = account.UserId,
                 ["did"] = account.Did,

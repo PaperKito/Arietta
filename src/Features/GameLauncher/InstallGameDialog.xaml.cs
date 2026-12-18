@@ -40,9 +40,7 @@ public sealed partial class InstallGameDialog : ContentDialog
             : Lang.Instance.InstallGameDialog_SelectInstallationPath;
         InstallationPath = initialPath ?? "";
 
-        HardLinkVisibility = !addTierMode && AppConfig.GetConfig(GameUpdateService.UseHardLinkConfigKey) == "1"
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        HardLinkVisibility = !addTierMode ? Visibility.Visible : Visibility.Collapsed;
         _tierPlanFactory = tierPlanFactory;
         TierVisibility = tiers is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
         InitializeComponent();
@@ -190,7 +188,9 @@ public sealed partial class InstallGameDialog : ContentDialog
             ? GameUpdateSession.FormatSize(TotalBytes - _linkedBytes)
             : "---------";
 
-        string spaceDesc = Lang.Instance.InstallGameDialog_SpaceDesc;
+        string spaceDesc = _plan?.HasZipPackages == true
+            ? Lang.Instance.InstallGameDialog_SpaceDesc
+            : Lang.Instance.InstallGameDialog_SpaceDescDirect;
         HardLinkEstimateText = _linkedBytes > 0
             ? spaceDesc + "\n" + string.Format(Lang.Instance.InstallGameDialog_HardLinkEstimateDesc,
                 GameUpdateSession.FormatSize(TotalBytes - _linkedBytes))

@@ -28,15 +28,21 @@ internal static class BackgroundAccentService
 
     private static bool _appliedColorKnown;
 
-    public static void Apply(string? accentSourcePath, DispatcherQueue? dispatcher)
+    public static void Apply(string? accentSourcePath, DispatcherQueue? dispatcher, Color? declaredAccent = null)
     {
         _ = Task.Run(async () =>
         {
             Color? color = null;
             bool fromCache = false;
+            string source = accentSourcePath ?? "none (default restored)";
             try
             {
-                if (!string.IsNullOrWhiteSpace(accentSourcePath) && File.Exists(accentSourcePath))
+                if (declaredAccent is { } declared)
+                {
+                    color = declared;
+                    source = "pack-declared accent";
+                }
+                else if (!string.IsNullOrWhiteSpace(accentSourcePath) && File.Exists(accentSourcePath))
                 {
                     (color, fromCache) = await GetAccentColorAsync(accentSourcePath);
                 }
@@ -66,7 +72,7 @@ internal static class BackgroundAccentService
 
                     _logger.LogInformation("Background accent color {Color} (from {Source}, cache={FromCache}); {Resolved}",
                                            ToHex(effective),
-                                           accentSourcePath ?? "none (default restored)",
+                                           source,
                                            fromCache,
                                            AccentColorHelper.DescribeResolvedAccent());
                 }

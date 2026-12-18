@@ -26,7 +26,8 @@
         </StackPanel>
 
         <Grid Grid.Row="1">
-            <ScrollViewer Padding="0,4,16,16">
+            <ScrollViewer Padding="0,4,16,16"
+                          Style="{StaticResource PageContentScrollViewerStyle}">
                 <StackPanel x:Name="StackPanel_Content" Spacing="12">
                     <ProgressRing x:Name="ProgressRing_Loading"
                                   IsActive="False"

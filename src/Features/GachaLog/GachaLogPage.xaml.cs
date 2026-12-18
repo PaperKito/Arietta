@@ -29,10 +29,40 @@ public sealed partial class GachaLogPage : PageBase
         _restoringGachaLanguage = false;
         InitializeGachaPools();
 
+        ViewModel.Pools.CollectionChanged += (_, _) => UpdatePoolColumnWidth();
+
         bool cloudGameSupported = IsCloudGameSupported();
         MenuFlyoutItem_ViaCloudGame.Visibility = cloudGameSupported ? Visibility.Visible : Visibility.Collapsed;
         ViewModel.CloudGameFetchRequested = cloudGameSupported ? OpenCloudGameWindow : null;
     }
+
+    private void UpdatePoolColumnWidth()
+    {
+
+        double viewport = ScrollViewer_Columns.ViewportWidth;
+        if (viewport <= 0)
+        {
+            viewport = ScrollViewer_Columns.ActualWidth;
+        }
+        if (viewport <= 0 || ViewModel.Pools.Count == 0)
+        {
+            return;
+        }
+        const int visibleColumns = 4;
+        const double sideMargin = 48;
+        const double gap = 12;
+        const double peek = 20;
+        double peekReserve = ViewModel.Pools.Count > visibleColumns ? peek : 0;
+        double width = (viewport - sideMargin - (gap * (visibleColumns - 1)) - peekReserve) / visibleColumns;
+        width = Math.Clamp(Math.Floor(width), 240, 360);
+        foreach (PoolViewModel pool in ViewModel.Pools)
+        {
+            pool.ColumnWidth = width;
+        }
+    }
+
+
+    private void ScrollViewer_Columns_SizeChanged(object sender, SizeChangedEventArgs e) => UpdatePoolColumnWidth();
 
     private static bool IsCloudGameSupported()
     {
@@ -112,15 +142,9 @@ public sealed partial class GachaLogPage : PageBase
     {
         base.OnLoaded();
 
-        if (ViewHost.MainView.CurrentGameEntry?.IsExternal == true)
+        if (MainView.CurrentGameEntry?.IsExternal == true)
         {
 
-            if (ViewHost.MainView.CurrentGameEntry?.Pack?.Strings is { } strings
-                && strings.TryGetValue("gacha.title", out string? title)
-                && !string.IsNullOrWhiteSpace(title))
-            {
-                Text_GachaTitle.Text = title;
-            }
             ViewModel.ClearForPackGame();
             return;
         }

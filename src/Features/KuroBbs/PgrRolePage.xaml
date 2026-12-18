@@ -113,8 +113,11 @@
                 </StackPanel>
             </Button>
 
-            <ScrollViewer Grid.Row="1" Padding="16,0,24,24">
-                <StackPanel Spacing="16" MaxWidth="1200" HorizontalAlignment="Left">
+            <ScrollViewer Grid.Row="1"
+                          Padding="16,0,24,24"
+                          Background="Transparent"
+                          Style="{StaticResource PageContentScrollViewerStyle}">
+                <StackPanel Spacing="16" HorizontalAlignment="Stretch">
 
                     <Border Padding="16"
                             CornerRadius="12"

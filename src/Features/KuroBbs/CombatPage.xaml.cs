@@ -49,7 +49,7 @@ public sealed partial class CombatPage : PageBase
 
     private long _selectedPeriodEnd = -1;
 
-    private (int Major, int Minor) _matrixAnchorVersion = (3, 6);
+    private (int Major, int Minor) _matrixAnchorVersion = (3, 8);
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = false };
 
@@ -438,8 +438,8 @@ public sealed partial class CombatPage : PageBase
     {
         try
         {
-            var index = await GameUpdateService.GetIndexAsync(GameBiz.WutheringWaves);
-            var parts = index?.Default?.Version?.Split('.');
+            var version = await GameUpdateService.GetLatestOfficialVersionAsync(GameBiz.WutheringWaves);
+            var parts = version?.Split('.');
             if (parts is { Length: >= 2 }
                 && int.TryParse(parts[0], out int major) && int.TryParse(parts[1], out int minor))
             {

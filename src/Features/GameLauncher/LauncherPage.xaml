@@ -235,7 +235,8 @@
                                    Margin="0,0,40,100"
                                    HorizontalAlignment="Right"
                                    VerticalAlignment="Bottom"
-                                   CurrentGameBiz="{x:Bind CurrentGameBiz}" />
+                                   CurrentGameBiz="{x:Bind CurrentGameBiz}"
+                                   CurrentPack="{x:Bind CurrentPack, Mode=OneWay}" />
 
         <Button x:Name="Button_DailyBriefing"
                 Width="40"
@@ -257,7 +258,8 @@
                                  Margin="40,0,0,40"
                                  HorizontalAlignment="Left"
                                  VerticalAlignment="Bottom"
-                                 CurrentGameBiz="{x:Bind CurrentGameBiz, Mode=OneWay}" />
+                                 CurrentGameBiz="{x:Bind CurrentGameBiz, Mode=OneWay}"
+                                 CurrentPack="{x:Bind CurrentPack, Mode=OneWay}" />
 
         <StackPanel Margin="0,0,40,40"
                     HorizontalAlignment="Right"
@@ -361,7 +363,7 @@
                 </Popup>
 
                 <pt:PlayTimeButton x:Name="Button_PlayTime"
-                                   CurrentGameBiz="{x:Bind CurrentGameBiz}"
+                                   CurrentGameKey="{x:Bind CurrentGameKey}"
                                    VerticalAlignment="Bottom" />
 
                 <local:StartGameButton x:Name="Button_StartGame"

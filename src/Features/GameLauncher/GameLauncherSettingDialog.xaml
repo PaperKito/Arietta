@@ -13,6 +13,7 @@
                CornerRadius="8"
                Style="{ThemeResource DefaultContentDialogStyle}"
                Closing="GameLauncherSettingDialog_Closing"
+               Closed="GameLauncherSettingDialog_Closed"
                mc:Ignorable="d">
     <ContentDialog.Resources>
         <x:Double x:Key="ContentDialogMaxWidth">1200</x:Double>
@@ -20,8 +21,7 @@
         <StaticResource x:Key="ContentDialogSmokeFill" ResourceKey="ControlFillColorTransparentBrush" />
     </ContentDialog.Resources>
 
-    <Grid Width="800"
-          Height="480"
+    <Grid x:Name="Grid_Root"
           Padding="24,24,24,24">
 
         <NavigationView x:Name="Nav_Settings"
@@ -378,7 +378,8 @@
 
                         <ToggleSwitch IsOn="{x:Bind EnableShowVersionPoster, Mode=TwoWay}"
                                       OffContent="{x:Bind lang:Lang.Instance.GameLauncherSettingDialog_ShowVersionPoster, Mode=OneWay}"
-                                      OnContent="{x:Bind lang:Lang.Instance.GameLauncherSettingDialog_ShowVersionPoster, Mode=OneWay}" />
+                                      OnContent="{x:Bind lang:Lang.Instance.GameLauncherSettingDialog_ShowVersionPoster, Mode=OneWay}"
+                                      Visibility="{x:Bind PosterToggleVisibility, Mode=OneTime}" />
 
                     </StackPanel>
                 </FlipViewItem>
@@ -429,12 +430,11 @@
                                         BorderThickness="0"
                                         Command="{x:Bind OpenThirdPartyToolFolderCommand}"
                                         CornerRadius="0">
+
                                     <TextBlock VerticalAlignment="Center"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               MaxLines="2"
                                                Text="{x:Bind ThirdPartyToolPath}"
-                                               TextTrimming="CharacterEllipsis"
-                                               TextWrapping="Wrap" />
+                                               TextTrimming="CharacterEllipsis" />
                                 </Button>
                                 <Button Grid.Column="1"
                                         Height="36"
@@ -472,11 +472,11 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition />
                             </Grid.ColumnDefinitions>
+
                             <Button Height="36"
                                     BorderThickness="0"
                                     Command="{x:Bind ChangeCustomBgCommand}"
                                     CornerRadius="8"
-                                    IsEnabled="{x:Bind EnableCustomBg}"
                                     Style="{ThemeResource AccentButtonStyle}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon Glyph="&#xE91B;" />
@@ -492,16 +492,15 @@
                                     <ColumnDefinition />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
+
                                 <Button Height="36"
                                         BorderThickness="0"
                                         Command="{x:Bind OpenCustomBgCommand}"
                                         CornerRadius="0">
                                     <TextBlock VerticalAlignment="Center"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               MaxLines="2"
                                                Text="{x:Bind CustomBg}"
-                                               TextTrimming="CharacterEllipsis"
-                                               TextWrapping="Wrap" />
+                                               TextTrimming="CharacterEllipsis" />
                                 </Button>
                                 <Button Grid.Column="1"
                                         Height="36"
@@ -540,6 +539,7 @@
                                     HorizontalAlignment="Left"
                                     Maximum="100"
                                     Minimum="0"
+                                    Style="{ThemeResource FatSliderStyle}"
                                     Value="{x:Bind VideoBgVolume, Mode=TwoWay}" />
                         </Grid>
 
@@ -550,12 +550,15 @@
                                    Visibility="{x:Bind ChangeBgError, Converter={StaticResource ObjectToVisibilityConverter}}" />
 
                         <Grid x:Name="Grid_BackgroundDragIn"
-                              Height="140"
                               Margin="0,12,0,0"
                               AllowDrop="True"
                               Background="Transparent"
+                              DragLeave="Grid_BackgroundDragIn_DragLeave"
                               DragOver="Grid_BackgroundDragIn_DragOver"
-                              Drop="Grid_BackgroundDragIn_Drop">
+                              Drop="Grid_BackgroundDragIn_Drop"
+                              PointerEntered="Grid_BackgroundDragIn_PointerEntered"
+                              PointerExited="Grid_BackgroundDragIn_PointerExited"
+                              SizeChanged="Grid_BackgroundDragIn_SizeChanged">
                             <Rectangle HorizontalAlignment="Stretch"
                                        VerticalAlignment="Stretch"
                                        RadiusX="8"
@@ -564,9 +567,46 @@
                                        StrokeDashArray="4,2"
                                        StrokeThickness="2" />
 
+                            <Rectangle RadiusX="8" RadiusY="8">
+                                <Rectangle.Fill>
+                                    <ImageBrush ImageSource="{x:Bind CustomBgPreview}"
+                                                Stretch="UniformToFill" />
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <MediaPlayerElement x:Name="Player_PreviewVideo"
+                                                CornerRadius="8"
+                                                Stretch="UniformToFill"
+                                                Visibility="{x:Bind CustomBgPreviewIsVideo, Converter={StaticResource BoolToVisibilityConverter}}" />
+
+                            <Border x:Name="Tip_DragOverPreview"
+                                    Margin="0,0,0,12"
+                                    Padding="12,6"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Bottom"
+                                    Background="#99000000"
+                                    CornerRadius="6"
+                                    IsHitTestVisible="False"
+                                    Opacity="0"
+                                    Visibility="{x:Bind CustomBgPreviewEmpty, Converter={StaticResource BoolToVisibilityReversedConverter}}">
+                                <Border.OpacityTransition>
+                                    <ScalarTransition />
+                                </Border.OpacityTransition>
+                                <StackPanel Orientation="Horizontal"
+                                            Spacing="8">
+                                    <FontIcon FontSize="14"
+                                              Foreground="#CCFFFFFF"
+                                              Glyph="&#xE91B;"
+                                              IsTextScaleFactorEnabled="False" />
+                                    <TextBlock FontSize="12"
+                                               Foreground="#CCFFFFFF"
+                                               Text="{x:Bind lang:Lang.Instance.GameLauncherSettingDialog_DragAndDropImageOrVideoFiles, Mode=OneWay}" />
+                                </StackPanel>
+                            </Border>
+
                             <StackPanel HorizontalAlignment="Center"
                                         Orientation="Horizontal"
-                                        Spacing="12">
+                                        Spacing="12"
+                                        Visibility="{x:Bind CustomBgPreviewEmpty, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <FontIcon FontSize="24"
                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                           Glyph="&#xE91B;" />
@@ -595,13 +635,13 @@
                                        Text="FPS（≤60）" />
                         </StackPanel>
 
-                        <ComboBox MinWidth="200"
+                        <ComboBox MinWidth="120"
                                   Header="{x:Bind lang:Lang.Instance.GameLauncherSettingDialog_BgQuality, Mode=OneWay}"
                                   SelectedIndex="{x:Bind BgQualityIndex, Mode=TwoWay}">
-                            <ComboBoxItem Content="{x:Bind lang:Lang.Instance.GameLauncherSettingDialog_QualityAuto, Mode=OneWay}" />
-                            <ComboBoxItem Content="{x:Bind lang:Lang.Instance.GameLauncherSettingDialog_QualityHigh, Mode=OneWay}" />
-                            <ComboBoxItem Content="{x:Bind lang:Lang.Instance.GameLauncherSettingDialog_QualityMedium, Mode=OneWay}" />
-                            <ComboBoxItem Content="{x:Bind lang:Lang.Instance.GameLauncherSettingDialog_QualityLow, Mode=OneWay}" />
+                            <ComboBoxItem Content="100%" />
+                            <ComboBoxItem Content="75%" />
+                            <ComboBoxItem Content="50%" />
+                            <ComboBoxItem Content="25%" />
                         </ComboBox>
 
                         <ToggleSwitch Margin="0,0,0,-8"

@@ -1,5 +1,6 @@
 ﻿using Arietta.Core;
 using Arietta.Frameworks;
+using Arietta.Helpers;
 using Arietta.Localization;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
@@ -8,10 +9,12 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.Storage.Pickers;
 
 namespace Arietta.Features.GamePacks;
 
@@ -20,13 +23,17 @@ public sealed partial class GamePackSetting : PageBase
 
     public ObservableCollection<PackRow> Rows { get; } = new();
 
-
-    public string RootText => GamePackService.Root;
+    public string IndexUrlText => PackUpdateService.IndexUrl;
 
 
     public Visibility EmptyVisibility => Rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
     private static readonly HashSet<string> _searched = new();
+
+    private Dictionary<string, PackUpdateService.PackIndexEntry> _catalog = new();
+
+    private static string PackGroupKey(GamePack pack)
+        => string.IsNullOrEmpty(pack.GroupId) ? pack.Id : pack.GroupId;
 
 
     public GamePackSetting()
@@ -38,6 +45,8 @@ public sealed partial class GamePackSetting : PageBase
     protected override void OnLoaded()
     {
         _ = ReloadAsync();
+
+        _ = CheckUpdatesAsync(silent: true);
     }
 
 
@@ -45,12 +54,25 @@ public sealed partial class GamePackSetting : PageBase
     {
         GamePackService.Reload();
 
+        Dictionary<string, List<GamePack>> installed = GamePackService.Packs
+            .Where(p => p.IsValid)
+            .GroupBy(PackGroupKey)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         var rows = new List<PackRow>();
-        foreach (GamePack pack in GamePackService.Packs)
+        foreach (KeyValuePair<string, List<GamePack>> group in installed)
         {
-            var row = new PackRow(pack);
+            PackUpdateService.PackIndexEntry? entry = _catalog.GetValueOrDefault(group.Key);
+            PackUpdateService.PackUpdate? update = entry is not null && PackUpdateService.IsNewer(entry.EffectiveVersion, group.Value[0].Version)
+                ? new PackUpdateService.PackUpdate(group.Value[0], entry)
+                : null;
+            var row = PackRow.FromPacks(group.Value, update, entry);
             await LoadIconAsync(row);
             rows.Add(row);
+        }
+
+        foreach (PackUpdateService.PackIndexEntry entry in _catalog.Values.Where(e => !installed.ContainsKey(e.Id)))
+        {
+            rows.Add(PackRow.FromEntry(entry));
         }
         Rows.Clear();
         foreach (PackRow row in rows)
@@ -88,7 +110,7 @@ public sealed partial class GamePackSetting : PageBase
 
     private static async Task LoadIconAsync(PackRow row)
     {
-        if (!row.Pack.IsValid || string.IsNullOrEmpty(row.Pack.Icon) || !File.Exists(row.Pack.IconPath))
+        if (row.Pack is null || !row.Pack.IsValid || string.IsNullOrEmpty(row.Pack.Icon) || !File.Exists(row.Pack.IconPath))
         {
             return;
         }
@@ -106,24 +128,27 @@ public sealed partial class GamePackSetting : PageBase
         }
     }
 
-
-    private async void Rescan_Click(object sender, RoutedEventArgs e)
+    private async Task InstallEntryAsync(PackUpdateService.PackIndexEntry entry, XamlRoot xamlRoot, string? displayName = null)
     {
-        _searched.Clear();
-        await ReloadAsync();
-    }
-
-
-    private void OpenFolder_Click(object sender, RoutedEventArgs e)
-    {
-        try
+        GamePack? pack = GamePackService.Packs.FirstOrDefault(
+            p => p.IsValid && string.Equals(PackGroupKey(p), entry.Id, StringComparison.Ordinal));
+        if (pack is not null && !PackUpdateService.IsNewer(entry.EffectiveVersion, pack.Version))
         {
-            Directory.CreateDirectory(GamePackService.Root);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{GamePackService.Root}\"") { UseShellExecute = true });
+            InAppToast.MainWindow?.Information(Lang.Instance.GamePackPage_UpToDate);
+            return;
         }
-        catch (Exception ex)
+
+        string packName = displayName ?? pack?.DisplayName ?? entry.DisplayName;
+        var update = new PackUpdateService.PackUpdate(pack, entry);
+        var dialog = new PackUpdateDialog(update, packName, xamlRoot);
+        if (await dialog.ShowAsync())
         {
-            AppConfig.GetLogger("GamePack").LogWarning(ex, "Cannot open pack folder");
+            InAppToast.MainWindow?.Success(
+                packName,
+                pack is null
+                    ? $"v{entry.EffectiveVersion}"
+                    : $"v{pack.Version ?? "1"} → v{entry.EffectiveVersion}");
+            await ReloadAsync();
         }
     }
 
@@ -147,32 +172,262 @@ public sealed partial class GamePackSetting : PageBase
         AppConfig.GetLogger("GamePack").LogInformation("Pack {Id} enabled={On}", pack.Id, on);
     }
 
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        int actions = await CheckUpdatesAsync(silent: false);
+        if (actions == 0)
+        {
+            InAppToast.MainWindow?.Information(Lang.Instance.GamePackPage_UpToDate);
+        }
+
+    }
+
+    private async Task<int> CheckUpdatesAsync(bool silent)
+    {
+        try
+        {
+            List<PackUpdateService.PackIndexEntry>? entries = await PackUpdateService.FetchIndexAsync();
+            _catalog = entries is null
+                ? new Dictionary<string, PackUpdateService.PackIndexEntry>()
+                : entries.Where(e => !string.IsNullOrEmpty(e.Id)).ToDictionary(e => e.Id, e => e, StringComparer.Ordinal);
+
+            await PackUpdateService.ResolveReleasesAsync(_catalog.Values.ToList());
+            await ReloadAsync();
+            Dictionary<string, GamePack> installed = GamePackService.Packs
+                .Where(p => p.IsValid)
+                .GroupBy(PackGroupKey)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            return _catalog.Values.Count(e =>
+                !installed.TryGetValue(e.Id, out GamePack? pack)
+                || PackUpdateService.IsNewer(e.EffectiveVersion, pack.Version));
+        }
+        catch (Exception ex)
+        {
+            AppConfig.GetLogger("GamePack").LogWarning(ex, "Pack update check failed");
+            if (!silent)
+            {
+                InAppToast.MainWindow?.Error(ex, Lang.Instance.GamePackPage_CheckUpdates);
+            }
+            return 0;
+        }
+    }
+
+
+    private async void Update_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not PackRow row || row.Entry is null)
+        {
+            return;
+        }
+        GamePack? pack = row.Pack;
+        if (pack is not null && !PackUpdateService.IsNewer(row.Entry.EffectiveVersion, pack.Version))
+        {
+            return;
+        }
+        await InstallEntryAsync(row.Entry, ((FrameworkElement)sender).XamlRoot, row.Name);
+    }
+
+    private void Import_Click(object sender, RoutedEventArgs e) => ShowImportPanel(true);
+
+    private void ImportPanel_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e) => ShowImportPanel(false);
+
+    private void ImportCard_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e) => e.Handled = true;
+
+    private void ShowImportPanel(bool show)
+    {
+        ImportPanel.IsPaneOpen = show;
+        if (show)
+        {
+            ImportDropZone.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
+        }
+    }
+
+
+    private async void PickImportFile_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new FileOpenPicker();
+        WinRT.Interop.InitializeWithWindow.Initialize(picker,
+            WinRT.Interop.WindowNative.GetWindowHandle(ViewHost.MainWindow.Current));
+        picker.FileTypeFilter.Add(".zip");
+        StorageFile? file = await picker.PickSingleFileAsync();
+        if (file is not null && await ImportZipAsync(file.Path))
+        {
+            ShowImportPanel(false);
+        }
+    }
+
+
+    private void ImportDropZone_DragOver(object sender, DragEventArgs e)
+    {
+        e.AcceptedOperation = DataPackageOperation.Copy;
+        e.DragUIOverride.Caption = Lang.Instance.GamePackPage_Import;
+        e.DragUIOverride.IsContentVisible = true;
+
+        ImportDropZone.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+        e.Handled = true;
+    }
+
+
+    private void ImportDropZone_DragLeave(object sender, DragEventArgs e)
+    {
+        ImportDropZone.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
+    }
+
+
+    private async void ImportDropZone_Drop(object sender, DragEventArgs e)
+    {
+        ImportDropZone.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            return;
+        }
+        IReadOnlyList<IStorageItem>? items = await e.DataView.GetStorageItemsAsync();
+        StorageFile? zip = items?.OfType<StorageFile>()
+            .FirstOrDefault(f => f.FileType.Equals(".zip", StringComparison.OrdinalIgnoreCase));
+        if (zip is not null && await ImportZipAsync(zip.Path))
+        {
+            ShowImportPanel(false);
+        }
+    }
+
+    private async Task<bool> ImportZipAsync(string zipPath)
+    {
+        try
+        {
+            string id = await PackUpdateService.InstallZipAsync(zipPath);
+            InAppToast.MainWindow?.Success(Lang.Instance.GamePackPage_Imported, id);
+            await ReloadAsync();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppConfig.GetLogger("GamePack").LogWarning(ex, "Pack import failed: {Zip}", zipPath);
+            InAppToast.MainWindow?.Error(ex, Lang.Instance.GamePackPage_ImportFailed);
+            return false;
+        }
+    }
+
+
+    private void Page_DragOver(object sender, DragEventArgs e)
+    {
+        e.AcceptedOperation = DataPackageOperation.Copy;
+
+        e.DragUIOverride.Caption = Lang.Instance.GamePackPage_Import;
+        e.DragUIOverride.IsContentVisible = true;
+        e.Handled = true;
+    }
+
+
+    private async void Page_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            return;
+        }
+        IReadOnlyList<IStorageItem>? items = await e.DataView.GetStorageItemsAsync();
+        StorageFile? zip = items?.OfType<StorageFile>()
+            .FirstOrDefault(f => f.FileType.Equals(".zip", StringComparison.OrdinalIgnoreCase));
+        if (zip is not null)
+        {
+            await ImportZipAsync(zip.Path);
+        }
+    }
+
+
 }
 
 public sealed class PackRow
 {
 
-    public PackRow(GamePack pack)
+    private PackRow(string name, string version, string? author)
     {
-        Pack = pack;
-        Name = pack.IsValid ? pack.DisplayName : (pack.Id.Length > 0 ? pack.Id : pack.Folder);
-        Initial = Name.Length > 0 ? Name[..1] : "?";
-        Version = pack.IsValid ? $"v{pack.Version ?? "1"}" : $"broken: {pack.LoadError}";
-        Author = !pack.IsValid
-            ? "-"
-            : pack.AuthorVerified
-                ? $"{pack.Author}  ·  {Lang.Instance.GamePackPage_AuthorVerified}"
-                : $"{Lang.Instance.GamePackPage_AuthorUnsigned}";
-        IsEnabled = GamePackService.IsEnabled(pack);
+        Name = name;
+        Initial = name.Length > 0 ? name[..1] : "?";
+        Version = version;
+        Author = author ?? "-";
     }
 
-    public GamePack Pack { get; }
+    public static PackRow FromPacks(IReadOnlyList<GamePack> packs, PackUpdateService.PackUpdate? update,
+        PackUpdateService.PackIndexEntry? entry)
+    {
+        GamePack pack = packs[0];
+
+        string name = packs.Count == 1
+            ? (pack.ServerId.Length > 0 ? $"{pack.DisplayName} · {pack.ServerShortName}" : pack.DisplayName)
+            : pack.DisplayName;
+        var row = new PackRow(name, $"v{pack.Version ?? "1"}", pack.Author)
+        {
+            Pack = pack,
+            Verification = VerificationLine(pack),
+            DetailUri = ProjectUri(entry?.Repo),
+            IssueUri = ProjectUri(entry?.Repo, issues: true),
+            IsEnabled = GamePackService.IsEnabled(pack),
+        };
+        if (update is not null)
+        {
+            row.Entry = update.Entry;
+            row.UpdateButtonText = $"{Lang.Instance.GamePackPage_UpdateButton} v{update.Entry.EffectiveVersion}";
+        }
+        return row;
+    }
+
+    public static PackRow FromEntry(PackUpdateService.PackIndexEntry entry)
+    {
+        var row = new PackRow(entry.DisplayName, $"v{entry.EffectiveVersion ?? "1"}", entry.Author)
+        {
+            Entry = entry,
+            DetailUri = ProjectUri(entry.Repo),
+            IssueUri = ProjectUri(entry.Repo, issues: true),
+            UpdateButtonText = Lang.Instance.GamePackPage_DownloadButton,
+        };
+        return row;
+    }
+
+    private static Uri? ProjectUri(string? repo, bool issues = false)
+    {
+        if (string.IsNullOrWhiteSpace(repo) || !Uri.TryCreate(repo.Trim(), UriKind.Absolute, out Uri? uri))
+        {
+            return null;
+        }
+        if (!issues)
+        {
+            return uri;
+        }
+        string url = uri.AbsoluteUri.TrimEnd('/') + "/issues";
+        return Uri.TryCreate(url, UriKind.Absolute, out Uri? issueUri) ? issueUri : null;
+    }
+
+
+    private static string VerificationLine(GamePack pack)
+        => !pack.IsValid
+            ? ""
+            : pack.AuthorVerified
+                ? Lang.Instance.GamePackPage_AuthorVerified
+                : Lang.Instance.GamePackPage_AuthorUnsigned;
+
+
+    public GamePack? Pack { get; private init; }
+    public PackUpdateService.PackIndexEntry? Entry { get; private set; }
     public string Name { get; }
+
+    public Uri? DetailUri { get; private init; }
+    public Uri? IssueUri { get; private init; }
+    public Visibility DetailVisibility => DetailUri is not null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility IssueVisibility => IssueUri is not null ? Visibility.Visible : Visibility.Collapsed;
     public string Initial { get; }
     public string Version { get; }
+
     public string Author { get; }
-    public bool IsEnabled { get; }
+    public string Verification { get; private init; } = "";
+    public Visibility AuthorVisibility => Author.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility VerificationVisibility => Verification.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public bool IsEnabled { get; private init; }
     public BitmapImage? Icon { get; set; }
     public Visibility IconVisibility { get; set; } = Visibility.Visible;
+
+    public string UpdateButtonText { get; private set; } = "";
+    public Visibility UpdateVisibility => UpdateButtonText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility ToggleVisibility => Pack is null ? Visibility.Collapsed : Visibility.Visible;
 
 }

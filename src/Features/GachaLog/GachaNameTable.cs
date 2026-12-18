@@ -83,10 +83,20 @@ public static class GachaNameTable
     public static string? Translate(int resourceId, string? storedName, string targetCode)
     {
         GachaNameRow? row = FindRow(resourceId, storedName);
-        if (row is null)
+        if (row is not null)
         {
-            return null;
+            string? fromTable = TranslateRow(row, storedName, targetCode);
+            if (!string.IsNullOrWhiteSpace(fromTable))
+            {
+                return fromTable;
+            }
         }
+
+        return GachaNameService.Lookup(storedName, targetCode);
+    }
+
+    private static string? TranslateRow(GachaNameRow row, string? storedName, string targetCode)
+    {
 
         bool targetHasOwnColumn = !string.Equals(targetCode, "de", StringComparison.OrdinalIgnoreCase);
         int column = ColumnByLanguage.TryGetValue(targetCode, out int c) ? c : ColEn;
@@ -122,15 +132,18 @@ public static class GachaNameTable
     public static string GetIconLookupName(int resourceId, string storedName)
     {
         GachaNameRow? row = FindRow(resourceId, storedName);
-        if (row is null)
+        if (row is not null)
         {
-            return storedName;
+            string zh = row.ZhHans;
+            if (!string.IsNullOrWhiteSpace(zh))
+            {
+                return zh;
+            }
         }
-        string zh = row.ZhHans;
-        return string.IsNullOrWhiteSpace(zh) ? storedName : zh;
+        return GachaNameService.Lookup(storedName, "zh-Hans") ?? storedName;
     }
 
-    private static string Normalize(string? name)
+    internal static string Normalize(string? name)
     {
         if (string.IsNullOrWhiteSpace(name))
         {

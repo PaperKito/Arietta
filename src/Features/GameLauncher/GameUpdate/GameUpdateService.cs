@@ -45,12 +45,18 @@ public static class GameUpdateService
             "10004_IY6xmlAusbImBjWrpPj1OwNuirXEO44x", "bilibili"),
         [GameBiz.WutheringWavesGlobal] = new("G153", "50004_obOHXFrFanqsaIEOmuKroCcbZkQRBC7c",
             "50004_P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e"),
-        [GameBiz.PunishingGrayRaven] = new("G148", "10012_RnIUKs3r59Csliu3N0rl5uRWWBOFDaJL"),
 
-        [GameBiz.PunishingGrayRavenGlobal] = new("G143", "50015_LWdk9D2Ep9mpJmqBZZkcPBU2YNraEWBQ"),
-        [GameBiz.PunishingGrayRavenJapan] = new("G282", "50007_NxWGZ0d254oWqZKuuL6szOK7WRLPt668"),
-        [GameBiz.PunishingGrayRavenKorea] = new("G286", "50011_XefwDdpgPxxLABoTOD0yuqTFBC3koJZ0"),
-        [GameBiz.PunishingGrayRavenTaiwan] = new("G279", "50016_i2n5NLmdCAmOGP3J1tJOlWKNSMQuyWL7"),
+        [GameBiz.PunishingGrayRaven] = new("G148", "10012_RnIUKs3r59Csliu3N0rl5uRWWBOFDaJL",
+            "10003_oLNgHF1CESo51DGHN2odtp40e3oI1HfZ"),
+
+        [GameBiz.PunishingGrayRavenGlobal] = new("G143", "50015_LWdk9D2Ep9mpJmqBZZkcPBU2YNraEWBQ",
+            "50004_P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "en"),
+        [GameBiz.PunishingGrayRavenJapan] = new("G282", "50007_NxWGZ0d254oWqZKuuL6szOK7WRLPt668",
+            "50004_P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "jp"),
+        [GameBiz.PunishingGrayRavenKorea] = new("G286", "50011_XefwDdpgPxxLABoTOD0yuqTFBC3koJZ0",
+            "50004_P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "kr"),
+        [GameBiz.PunishingGrayRavenTaiwan] = new("G279", "50016_i2n5NLmdCAmOGP3J1tJOlWKNSMQuyWL7",
+            "50004_P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "tw"),
     };
 
     private static readonly string[] DomesticBases =
@@ -530,6 +536,8 @@ public static class GameUpdateService
 
         public List<string>? TierDeleteFiles { get; init; }
 
+        public GameUpdateState? Preload { get; init; }
+
         public bool HasUpdate => Kind != UpdateKind.None;
     }
 
@@ -564,6 +572,15 @@ public static class GameUpdateService
         {
             return v.Split('.', '-', ' ').Where(s => int.TryParse(s, out _)).Select(int.Parse).ToArray();
         }
+    }
+
+    public static async Task<string?> GetLatestOfficialVersionAsync(GameBiz biz, CancellationToken ct = default)
+    {
+        var legacy = await GetIndexAsync(biz, ct);
+        var tier = await GetTierIndexAsync(biz, ct);
+        string? legacyVersion = legacy?.Default?.Version;
+        string? tierVersion = FirstPackVersion(tier?.ResourcePacks);
+        return CompareVersion(legacyVersion, tierVersion) > 0 ? legacyVersion : tierVersion;
     }
 
     private static readonly ConcurrentDictionary<GameBiz, GameUpdateState> _stateCache = new();
@@ -853,6 +870,9 @@ public static class GameUpdateService
     private static string NormalizeBase(string? url) =>
         string.IsNullOrWhiteSpace(url) ? "" : url.EndsWith('/') ? url : url + "/";
 
+    private static long MaxKrdiffGroupBytes(IEnumerable<GameResourceGroupInfo>? groups) =>
+        groups?.Select(g => (g.DstFiles ?? []).Sum(f => f.Size)).DefaultIfEmpty(0).Max() ?? 0;
+
     private static async Task<TierPlanBuild?> BuildTierUpdatePlanAsync(
         GameBiz biz, GamePredownloadBranch branch, string tierName, string? localVersion)
     {
@@ -881,11 +901,11 @@ public static class GameUpdateService
         var patchFiles = new List<GameResourceEntry>();
         var groups = new List<GameResourceGroupInfo>();
         var zipPackages = new List<GameResourceZipInfo>();
+        long officialExtra = 0;
         var deletes = new List<string>();
         var fullManifests = new List<string>();
         var packNames = new List<string>();
         long total = 0;
-        long required = 0;
         string? firstPatchBase = null;
 
         foreach (string packName in bundle.ResourcePacks)
@@ -956,8 +976,13 @@ public static class GameUpdateService
 
             long packBytes = patch?.Size > 0 ? patch.Size : pack.Size;
             total += packBytes;
-            required += patch?.Ext?.RequiredDiskSpace > 0 ? patch.Ext.RequiredDiskSpace : packBytes;
+
+            officialExtra += patch?.Ext?.RequiredDiskSpace > 0 ? patch.Ext.RequiredDiskSpace : 0;
         }
+
+        long ourGroupPeak = MaxKrdiffGroupBytes(groups);
+        long applyExtra = ourGroupPeak > 0 ? ourGroupPeak : officialExtra;
+        long required = total + applyExtra;
         if (files.Count == 0 && patchFiles.Count == 0 && zipPackages.Count == 0)
         {
             return null;
@@ -1056,12 +1081,14 @@ public static class GameUpdateService
 
         string? zipBaseUrl = patch?.BaseUrl;
 
-        long requiredDiskSpace = patch?.Ext?.RequiredDiskSpace ?? 0;
-        if (requiredDiskSpace <= 0 && patch is not null && patch.UnCompressSize > 0
-            && list.ZipInfos is { Count: > 0 })
-        {
-            requiredDiskSpace = patch.Size + patch.UnCompressSize;
-        }
+        long officialExtra = patch?.Ext?.RequiredDiskSpace ?? 0;
+        long ourExtra = MaxKrdiffGroupBytes(list.GroupInfos);
+        long applyExtra = ourExtra > 0 ? ourExtra : officialExtra;
+        long krPeak = applyExtra > 0 ? total + applyExtra : 0;
+        long zipPeak = patch is not null && patch.UnCompressSize > 0 && list.ZipInfos is { Count: > 0 }
+            ? patch.Size + patch.UnCompressSize
+            : 0;
+        long requiredDiskSpace = Math.Max(krPeak, zipPeak);
         return new DownloadPlan(files, baseUrl, total, zipBaseUrl, list.ZipInfos, target.Version,
             list.GroupInfos is { Count: > 0 } ? list.GroupInfos : null, patchFiles, requiredDiskSpace);
     }
@@ -1197,9 +1224,9 @@ public static class GameUpdateService
         return null;
     }
 
-    private delegate void ReportFileProgress(double done, int total, long doneBytes = -1, bool force = false, long speedOverride = -1);
+    internal delegate void ReportFileProgress(double done, int total, long doneBytes = -1, bool force = false, long speedOverride = -1);
 
-    private static ReportFileProgress MakeThrottledReporter(
+    internal static ReportFileProgress MakeThrottledReporter(
         IProgress<GameDownloadProgress>? progress, long totalBytes, DownloadPhase phase,
         Func<double, int, double>? overall = null)
     {
@@ -1340,13 +1367,9 @@ public static class GameUpdateService
         }
     }
 
-    public const string UseHardLinkConfigKey = "GameUpdateUseHardLink";
-
-    private static bool UseHardLink => AppConfig.GetConfig(UseHardLinkConfigKey) == "1";
-
     public const string UseSystemUnzipConfigKey = "GameUpdateUseSystemUnzip";
 
-    private static bool UseSystemUnzip => AppConfig.GetConfig(UseSystemUnzipConfigKey) == "1";
+    internal static bool UseSystemUnzip => AppConfig.GetConfig(UseSystemUnzipConfigKey) == "1";
 
     public const string SpeedLimitConfigKey = "GameUpdateDownloadSpeedLimitMBps";
 
@@ -1376,6 +1399,19 @@ public static class GameUpdateService
         }
     }
 
+    public const string ExtractCoresConfigKey = "GameUpdateExtractCores";
+
+    internal static int ExtractCores
+    {
+        get
+        {
+            int cores = Environment.ProcessorCount;
+            return int.TryParse(AppConfig.GetConfig(ExtractCoresConfigKey), out int value)
+                ? Math.Clamp(value, 1, cores)
+                : cores;
+        }
+    }
+
     public static async Task<long> PredownloadAsync(
         GameBiz biz, GameUpdateState state, IProgress<GameDownloadProgress>? progress, CancellationToken ct)
     {
@@ -1392,10 +1428,11 @@ public static class GameUpdateService
         return await PrepareStagingAsync(biz, plan, stageDir, GetGameDir(biz), progress, ct);
     }
 
-    private static async Task<long> PrepareStagingAsync(
+    internal static async Task<long> PrepareStagingAsync(
         GameBiz biz, DownloadPlan plan, string stageDir, string? gameDir,
         IProgress<GameDownloadProgress>? progress, CancellationToken ct,
-        bool allowGameDirHits = false, IReadOnlySet<string>? appliedPatches = null)
+        bool allowGameDirHits = false, IReadOnlySet<string>? appliedPatches = null,
+        DownloadChannelSet? channelSetOverride = null, bool hardLinkFromSiblings = true)
     {
 
         DownloadChannelSet? channels = null;
@@ -1419,7 +1456,7 @@ public static class GameUpdateService
         }
         _logger.LogInformation("PrepareStaging: to download {Todo}/{Total}", todo.Count, directFiles.Count);
 
-        if (todo.Count > 0)
+        if (todo.Count > 0 && hardLinkFromSiblings)
         {
             var linked = await Task.Run(() => TryHardLinkFromSiblings(biz, todo, stageDir,
                 (done, total) => reportVerifying(done, total), ct, ledger), ct);
@@ -1438,7 +1475,8 @@ public static class GameUpdateService
 
             long completedBytes = Math.Max(0, plan.DirectFiles.Sum(f => f.Size) - remainingTotal);
             string probeRel = BuildProbeRel(plan.DirectFiles, plan.ZipBaseUrl, plan.BaseUrl);
-            channels = await EnsureDownloadChannelSetAsync(biz, probeRel, ct: ct);
+
+            channels = channelSetOverride ?? await EnsureDownloadChannelSetAsync(biz, probeRel, ct: ct);
             var downloader = new GameUpdateDownloader(channels, plan.BaseUrl, stageDir, todo, completedBytes,
                 Math.Max(plan.TotalBytes, completedBytes + remainingTotal), plan.ZipBaseUrl,
                 rebuildChannels: token => EnsureDownloadChannelSetAsync(biz, probeRel, forceRefresh: true, token),
@@ -1459,7 +1497,8 @@ public static class GameUpdateService
             _logger.LogInformation("PrepareStaging: subpackage files in place = {AllThere} ({Count} entries)", allThere, entries.Count);
             if (!allThere)
             {
-                channels ??= await EnsureDownloadChannelSetAsync(biz, BuildProbeRel(plan.DirectFiles, plan.ZipBaseUrl, plan.BaseUrl), ct: ct);
+                channels ??= channelSetOverride
+                    ?? await EnsureDownloadChannelSetAsync(biz, BuildProbeRel(plan.DirectFiles, plan.ZipBaseUrl, plan.BaseUrl), ct: ct);
                 downloaded += await DownloadAndExtractPackagesAsync(biz, plan, stageDir, channels, progress, ct, ledger);
             }
         }
@@ -1470,10 +1509,6 @@ public static class GameUpdateService
         GameBiz biz, List<GameResourceEntry> files, string stageDir, Action<int, int>? onChecked = null,
         CancellationToken ct = default, GameUpdateVerifiedLedger? ledger = null)
     {
-        if (!UseHardLink)
-        {
-            return [];
-        }
         var sources = CollectSiblingSources(biz, GetGameDir(biz), Path.GetPathRoot(stageDir));
         if (sources.Count == 0)
         {
@@ -1532,7 +1567,7 @@ public static class GameUpdateService
     public static long EstimateHardLinkBytes(
         GameBiz biz, DownloadPlan plan, string installDir, IProgress<long>? onRefined = null, CancellationToken ct = default)
     {
-        if (!UseHardLink || plan.Files.Count == 0)
+        if (plan.Files.Count == 0)
         {
             return 0;
         }
@@ -1756,11 +1791,29 @@ public static class GameUpdateService
         return downloaded;
     }
 
-    private static void ExtractPackages(string stageDir, List<GameResourceZipInfo> packages, Action<int, int, long>? onProgress = null, CancellationToken ct = default, GameUpdateVerifiedLedger? ledger = null)
+    private const int ExtractBufferSize = 1024 * 1024;
+
+    private static async Task ExtractPackages(string stageDir, List<GameResourceZipInfo> packages, Action<int, int, long>? onProgress = null, CancellationToken ct = default, GameUpdateVerifiedLedger? ledger = null)
     {
         int total = packages.Sum(p => p.Entries?.Count ?? 0);
         int done = 0;
+        int resumed = 0;
         long bytes = 0;
+
+        var sync = new object();
+        void Count(long size, bool wasResumed)
+        {
+            lock (sync)
+            {
+                if (wasResumed)
+                {
+                    resumed++;
+                }
+                done++;
+                bytes += size;
+                onProgress?.Invoke(done, total, bytes);
+            }
+        }
         foreach (var info in packages)
         {
             ct.ThrowIfCancellationRequested();
@@ -1773,50 +1826,122 @@ public static class GameUpdateService
             var entries = info.Entries ?? [];
 
             (string Exe, string[] Args)? tool = UseSystemUnzip ? ResolveDefaultAppUnzip(path, stageDir) : null;
-            using var archive = tool is null ? System.IO.Compression.ZipFile.OpenRead(path) : null;
-            Dictionary<string, System.IO.Compression.ZipArchiveEntry>? map = null;
-            if (archive is not null)
-            {
-                map = new Dictionary<string, System.IO.Compression.ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
-                foreach (var zipEntry in archive.Entries)
-                {
-                    map[zipEntry.FullName.Replace('\\', '/')] = zipEntry;
-                }
-            }
             if (tool is { } unzipTool)
             {
                 RunExternalUnzip(unzipTool.Exe, unzipTool.Args, ct);
+                foreach (var entry in entries)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    string dest = Path.Combine(stageDir, entry.Dest.Replace('\\', '/'));
+                    if (!VerifyFile(dest, entry, ct))
+                    {
+                        File.Delete(dest);
+                        throw new InvalidDataException(
+                            string.Format(Localization.Lang.Instance.GameUpdate_ErrFileChecksum, entry.Dest));
+                    }
+                    ledger?.Record(entry.Dest, dest, entry.Size, entry.Md5);
+                    Count(entry.Size, wasResumed: false);
+                }
+                continue;
             }
+
+            var pending = new List<GameResourceEntry>();
             foreach (var entry in entries)
             {
                 ct.ThrowIfCancellationRequested();
-                string name = entry.Dest.Replace('\\', '/');
-                string dest = Path.Combine(stageDir, name);
-                if (map is not null)
+                string dest = Path.Combine(stageDir, entry.Dest.Replace('\\', '/'));
+                if (ledger?.IsVerified(entry.Dest, dest, entry.Size, entry.Md5) == true
+                    || VerifyFile(dest, entry, ct))
                 {
-                    if (!map.TryGetValue(name, out var zipEntry))
-                    {
-                        throw new InvalidDataException(
-                            string.Format(Localization.Lang.Instance.GameUpdate_ErrFileMissing, entry.Dest));
-                    }
-                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                    zipEntry.ExtractToFile(dest, true);
+                    ledger?.Record(entry.Dest, dest, entry.Size, entry.Md5);
+                    Count(entry.Size, wasResumed: true);
                 }
-                if (!VerifyFile(dest, entry, ct))
+                else
                 {
-                    File.Delete(dest);
-                    throw new InvalidDataException(
-                        string.Format(Localization.Lang.Instance.GameUpdate_ErrFileChecksum, entry.Dest));
+                    pending.Add(entry);
                 }
-
-                ledger?.Record(entry.Dest, dest, entry.Size, entry.Md5);
-                done++;
-                bytes += entry.Size;
-                onProgress?.Invoke(done, total, bytes);
             }
+            if (pending.Count == 0)
+            {
+                continue;
+            }
+            using var failCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var queue = new ConcurrentQueue<GameResourceEntry>(pending);
+            int workers = Math.Min(ExtractCores, pending.Count);
+            await Task.WhenAll(Enumerable.Range(0, workers).Select(_ => Task.Run(() =>
+            {
+                try
+                {
+
+                    using var archive = ZipFile.OpenRead(path);
+                    var map = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var zipEntry in archive.Entries)
+                    {
+                        map[zipEntry.FullName.Replace('\\', '/')] = zipEntry;
+                    }
+                    while (queue.TryDequeue(out var entry))
+                    {
+                        failCts.Token.ThrowIfCancellationRequested();
+                        string dest = Path.Combine(stageDir, entry.Dest.Replace('\\', '/'));
+                        if (!map.TryGetValue(entry.Dest.Replace('\\', '/'), out var zipEntry))
+                        {
+                            throw new InvalidDataException(
+                                string.Format(Localization.Lang.Instance.GameUpdate_ErrFileMissing, entry.Dest));
+                        }
+                        ExtractEntryInline(zipEntry, dest, entry, failCts.Token);
+
+                        ledger?.Record(entry.Dest, dest, entry.Size, entry.Md5);
+                        Count(entry.Size, wasResumed: false);
+                    }
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+
+                }
+                catch (Exception)
+                {
+                    failCts.Cancel();
+                    throw;
+                }
+            }, ct)));
         }
 
         ledger?.Flush(force: true);
+        if (resumed > 0)
+        {
+            _logger.LogInformation("Extraction resume: skipped {Count} already-verified entries", resumed);
+        }
+    }
+
+    private static void ExtractEntryInline(ZipArchiveEntry zip, string dest, GameResourceEntry entry, CancellationToken ct)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+        using var source = zip.Open();
+        using var output = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None, ExtractBufferSize);
+        var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.MD5);
+        var buffer = new byte[ExtractBufferSize];
+        long written = 0;
+        int read;
+        while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            output.Write(buffer, 0, read);
+            hash.AppendData(buffer, 0, read);
+            written += read;
+        }
+        if (written != entry.Size
+            || (entry.Md5 is not null
+                && !string.Equals(Convert.ToHexStringLower(hash.GetHashAndReset()), entry.Md5, StringComparison.OrdinalIgnoreCase)))
+        {
+            File.Delete(dest);
+            throw new InvalidDataException(
+                string.Format(Localization.Lang.Instance.GameUpdate_ErrFileChecksum, entry.Dest));
+        }
+
+        if (zip.LastWriteTime is { } ts)
+        {
+            File.SetLastWriteTimeUtc(dest, ts.UtcDateTime);
+        }
     }
 
     [System.Runtime.InteropServices.DllImport("shlwapi.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
@@ -1842,7 +1967,8 @@ public static class GameUpdateService
         }
     }
 
-    private static (string Exe, string[] Args)? ResolveDefaultAppUnzip(string zipPath, string destDir)
+    internal static (string Exe, string[] Args)? ResolveDefaultAppUnzip(string zipPath, string destDir,
+        string? password = null)
     {
         string? app = GetZipDefaultApp();
         if (string.IsNullOrWhiteSpace(app) || !File.Exists(app))
@@ -1851,24 +1977,41 @@ public static class GameUpdateService
         }
         string dir = Path.GetDirectoryName(app)!;
         string name = Path.GetFileName(app);
+        bool hasPwd = !string.IsNullOrEmpty(password);
         if (File.Exists(Path.Combine(dir, "7z.exe")))
         {
-            return (Path.Combine(dir, "7z.exe"), ["x", "-y", $"-o{destDir}", "--", zipPath]);
+
+            var args = new List<string> { "x", "-y", $"-o{destDir}" };
+            if (hasPwd) args.Add($"-p{password}");
+            args.Add("--");
+            args.Add(zipPath);
+            return (Path.Combine(dir, "7z.exe"), args.ToArray());
         }
         if (name.Equals("WinRAR.exe", StringComparison.OrdinalIgnoreCase))
         {
 
-            return (app, ["x", "-ibck", "-y", zipPath, destDir + Path.DirectorySeparatorChar]);
+            var args = new List<string> { "x", "-ibck", "-y" };
+            if (hasPwd) args.Add($"-p{password}");
+            args.Add(zipPath);
+            args.Add(destDir + Path.DirectorySeparatorChar);
+            return (app, args.ToArray());
         }
         if (File.Exists(Path.Combine(dir, "bz.exe")))
         {
-            return (Path.Combine(dir, "bz.exe"), ["x", "-y", $"-o:{destDir}", zipPath]);
+
+            var args = new List<string> { "x" };
+            if (hasPwd) args.Add($"-p:{password}");
+            args.Add($"-o:{destDir}");
+            args.Add("-aoa");
+            args.Add("-y");
+            args.Add(zipPath);
+            return (Path.Combine(dir, "bz.exe"), args.ToArray());
         }
         _logger.LogInformation("Default app for .zip has no known extract CLI: {App}; falling back to built-in extraction", app);
         return null;
     }
 
-    private static void RunExternalUnzip(string exe, string[] args, CancellationToken ct)
+    internal static void RunExternalUnzip(string exe, string[] args, CancellationToken ct)
     {
         using var proc = new System.Diagnostics.Process
         {
@@ -2062,7 +2205,10 @@ public static class GameUpdateService
             appliedPatches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < groups.Count; i++)
             {
-                if (File.Exists(Path.Combine(markerDir, $"g_{i}")))
+
+                string? markerContent = null;
+                try { markerContent = File.ReadAllText(Path.Combine(markerDir, $"g_{i}")); } catch { }
+                if (markerContent == groups[i].Dest)
                 {
                     appliedPatches.Add(groups[i].Dest);
                 }
@@ -2109,10 +2255,11 @@ public static class GameUpdateService
             }
             else if (oldList != null)
             {
+
                 var newSet = fullList.Resource.Select(f => f.Dest).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 foreach (var old in oldList)
                 {
-                    if (!newSet.Contains(old.Dest))
+                    if (!newSet.Contains(old.Dest) && !IsTierPakPath(old.Dest))
                     {
                         try { File.Delete(Path.Combine(gameDir, old.Dest)); } catch { }
                     }
@@ -2157,11 +2304,10 @@ public static class GameUpdateService
             || path.Contains("/Content/SD/", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool ApplyStagedToGame(string gameDir, string stageDir, List<GameResourceEntry> files, CancellationToken ct, Action<int, int, long>? onProgress = null, GameUpdateVerifiedLedger? ledger = null)
+    internal static bool ApplyStagedToGame(string gameDir, string stageDir, List<GameResourceEntry> files, CancellationToken ct, Action<int, int, long>? onProgress = null, GameUpdateVerifiedLedger? ledger = null)
     {
 
-        bool linkMode = UseHardLink
-            && string.Equals(Path.GetPathRoot(stageDir), Path.GetPathRoot(gameDir), StringComparison.OrdinalIgnoreCase)
+        bool linkMode = string.Equals(Path.GetPathRoot(stageDir), Path.GetPathRoot(gameDir), StringComparison.OrdinalIgnoreCase)
             && !stageDir.StartsWith(gameDir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         int done = 0;
         long bytes = 0;
@@ -2403,11 +2549,23 @@ public static class GameUpdateService
 
                         var badSrcs = (group.SrcFiles ?? [])
                             .Where(f => !EntryVerifiedInDir(gameDir, f, ledger, ct, HashCounter())).ToList();
+
+                        bool patchBodyOk = File.Exists(patchPath)
+                            && GameUpdateDownloader.VerifyMd5(patchPath, patchMd5.GetValueOrDefault(group.Dest), ct);
                         if (badSrcs.Count > 0)
                         {
                             _logger.LogWarning(
                                 "krpdiff: group {Index}/{Total} src invalid ({Count} files, first {First}) — fallback to direct download",
                                 i + 1, total, badSrcs.Count, badSrcs[0].Dest);
+                        }
+                        else if (!patchBodyOk)
+                        {
+                            _logger.LogWarning(
+                                "krpdiff: group {Index}/{Total} patch body missing/bad md5 ({Dest}) — fallback to direct download",
+                                i + 1, total, group.Dest);
+                        }
+                        if (badSrcs.Count > 0 || !patchBodyOk)
+                        {
 
                             long groupBytes = dstFiles.Sum(f => f.Size);
                             var axisProgress = progress is null ? null : new MappedProgress(progress, p =>
@@ -2434,10 +2592,6 @@ public static class GameUpdateService
                         }
                         else
                         {
-                            if (!File.Exists(patchPath) || !GameUpdateDownloader.VerifyMd5(patchPath, patchMd5.GetValueOrDefault(group.Dest), ct))
-                            {
-                                throw new InvalidDataException(string.Format(Localization.Lang.Instance.GameUpdate_ErrFileChecksum, group.Dest));
-                            }
 
                             long srcBytes = (group.SrcFiles ?? []).Sum(f => f.Size);
                             string cacheArg = HpatchzCacheArg(srcBytes);
@@ -2565,7 +2719,7 @@ public static class GameUpdateService
         return 0;
     }
 
-    private static string LocateHpatchz()
+    internal static string LocateHpatchz()
     {
         string path = Path.Combine(AppContext.BaseDirectory, "Assets", "Hpatchz", "hpatchz.exe");
         if (!File.Exists(path))
@@ -2575,7 +2729,7 @@ public static class GameUpdateService
         return path;
     }
 
-    private static string HpatchzCacheArg(long srcBytes)
+    internal static string HpatchzCacheArg(long srcBytes)
     {
         long wantedMb = srcBytes >> 22;
         long cacheMb = 32;
@@ -2586,7 +2740,7 @@ public static class GameUpdateService
         return $"-s-{cacheMb}m";
     }
 
-    private static async Task RunHpatchzAsync(string exe, string oldDir, string diffFile, string outDir,
+    internal static async Task RunHpatchzAsync(string exe, string oldPath, string diffFile, string outPath,
         string cacheArg, CancellationToken ct)
     {
         var psi = new ProcessStartInfo(exe)
@@ -2598,9 +2752,9 @@ public static class GameUpdateService
         };
         psi.ArgumentList.Add(cacheArg);
         psi.ArgumentList.Add("-f");
-        psi.ArgumentList.Add(oldDir);
+        psi.ArgumentList.Add(oldPath);
         psi.ArgumentList.Add(diffFile);
-        psi.ArgumentList.Add(outDir);
+        psi.ArgumentList.Add(outPath);
         using var p = Process.Start(psi) ?? throw new InvalidOperationException(Localization.Lang.Instance.GameUpdate_ErrPatchTool);
         var stdoutTask = p.StandardOutput.ReadToEndAsync();
         var stderrTask = p.StandardError.ReadToEndAsync();
@@ -2641,7 +2795,7 @@ public static class GameUpdateService
         _logger.LogDebug("hpatchz ok cache={Cache} diff={Diff}: {Output}", cacheArg, Path.GetFileName(diffFile), tail);
     }
 
-    private static void DeleteStaging(string? gameDir)
+    internal static void DeleteStaging(string? gameDir)
     {
         CleanStagingRoots(gameDir, keepVersion: null);
         try
@@ -2700,7 +2854,7 @@ public static class GameUpdateService
         }
     }
 
-    private static void CleanStagingRoots(string? gameDir, string? keepVersion)
+    internal static void CleanStagingRoots(string? gameDir, string? keepVersion)
     {
         if (gameDir is null)
         {

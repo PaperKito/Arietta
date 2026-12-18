@@ -1,5 +1,4 @@
-﻿using Arietta.Core;
-using System;
+﻿using System;
 
 namespace Arietta.Features.PlayTime;
 
@@ -7,7 +6,7 @@ public class PlayTimeItem
 {
     public long TimeStamp { get; set; }
 
-    public GameBiz GameBiz { get; set; }
+    public string GameBiz { get; set; } = string.Empty;
 
     public int Pid { get; set; }
 
@@ -22,7 +21,7 @@ internal struct PlayTimeItemStruct
 {
     public long TimeStamp { get; set; }
 
-    public GameBiz GameBiz { get; set; }
+    public string GameBiz { get; set; }
 
     public int Pid { get; set; }
 
@@ -31,7 +30,8 @@ internal struct PlayTimeItemStruct
 
 public class PlayTimeStats
 {
-    public GameBiz GameBiz { get; set; }
+
+    public string GameBiz { get; set; } = string.Empty;
 
     public int Pid { get; set; }
 

@@ -121,6 +121,8 @@ internal sealed class CloudSyncService
         await _gate.WaitAsync(ct);
         try
         {
+
+            PackDataHooks.Collect?.Invoke();
             using var client = CreateClient();
             string remoteFile = RemoteFilePath;
 
@@ -192,6 +194,7 @@ internal sealed class CloudSyncService
         await _gate.WaitAsync(ct);
         try
         {
+            PackDataHooks.Collect?.Invoke();
             using var client = CreateClient();
             var result = await PushInternalAsync(client, allowMergeRetry: true, ct);
             Raise(result);
@@ -219,6 +222,8 @@ internal sealed class CloudSyncService
         await _gate.WaitAsync(ct);
         try
         {
+
+            PackDataHooks.Collect?.Invoke();
             using var client = CreateClient();
             var result = await PullInternalAsync(client, ct);
             Raise(result);
@@ -320,6 +325,8 @@ internal sealed class CloudSyncService
             }
 
             MergeOutcome merge = DatabaseMergeService.MergeFromFile(tempDatabase, _config.Preference);
+
+            PackDataHooks.Restore?.Invoke();
             SaveLocalBackup();
 
             _config.LastRemoteETag = etag ?? "";

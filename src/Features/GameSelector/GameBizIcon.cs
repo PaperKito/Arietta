@@ -20,6 +20,8 @@ public sealed partial class GameBizIcon
 
     public string ServerName { get; set; } = "";
 
+    public string Company { get; set; } = "";
+
     public ImageSource? GameIcon { get; set; }
 
     public ImageSource? ServerIcon { get; set; }
@@ -77,9 +79,31 @@ public sealed class GameBizDisplay
 {
     public string GameName { get; set; } = "";
 
+    public ImageSource? Icon { get; set; }
+
     public ImageSource? Logo { get; set; }
 
-    public ImageSource? Icon { get; set; }
+    public bool ShowTopLeftLogo { get; set; } = true;
+    public bool ShowCardLogo { get; set; } = true;
+    public bool ShowCardsLogo { get; set; } = true;
+
+    public ImageSource? Art { get; set; }
+
+    public ImageSource? PanoramaArt { get; set; }
+
+    public ImageSource? CardFrontArt { get; set; }
+
+    public ImageSource? BackArt { get; set; }
+
+    public ImageSource? EffectivePanoramaArt => PanoramaArt ?? Art;
+
+    public ImageSource? EffectiveCardFrontArt => CardFrontArt ?? Art;
+
+    public ImageSource? EffectiveCardBackArt => BackArt ?? EffectiveCardFrontArt;
+
+    public string Intro { get; set; } = "";
+
+    public bool ShowReservationBadge { get; set; }
 
     public List<GameBizIcon> Servers { get; set; } = [];
 }

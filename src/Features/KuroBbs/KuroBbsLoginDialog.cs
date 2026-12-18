@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Media;
 using Arietta.Helpers;
 using Arietta.Localization;
 using System;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -46,13 +47,7 @@ public sealed class KuroBbsLoginDialog
         _panelToken = new StackPanel { Spacing = 12 };
         _panelToken.Children.Add(FormRow(Lang.Instance.KuroAccount_Token, _textBoxToken));
         _panelToken.Children.Add(FormRow(Lang.Instance.KuroAccount_Did, _textBoxDid));
-        _panelToken.Children.Add(new TextBlock
-        {
-            Text = Lang.Instance.Login_TokenTip,
-            FontSize = 11,
-            Opacity = 0.6,
-            TextWrapping = TextWrapping.Wrap,
-        });
+        _panelToken.Children.Add(BuildTokenTip());
 
         var phoneRow = new Grid { ColumnSpacing = 8 };
         phoneRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -118,6 +113,33 @@ public sealed class KuroBbsLoginDialog
             await ConfirmAsync();
         };
         UpdatePanels();
+    }
+
+    private static TextBlock BuildTokenTip()
+    {
+        var link = new Microsoft.UI.Xaml.Documents.Hyperlink
+        {
+            Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"],
+        };
+        link.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = Lang.Instance.Login_TokenDownload });
+        link.Click += async (_, _) =>
+        {
+            try
+            {
+                _ = Windows.System.Launcher.LaunchUriAsync(
+                    new Uri("https://github.com/PaperKito/KuroBBS-TokenCopy/releases"));
+            }
+            catch { }
+        };
+        var tip = new TextBlock
+        {
+            FontSize = 11,
+            Opacity = 0.6,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        tip.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = Lang.Instance.Login_TokenTip });
+        tip.Inlines.Add(link);
+        return tip;
     }
 
     private static Grid FormRow(string label, FrameworkElement control)
@@ -304,16 +326,35 @@ public sealed class KuroBbsLoginDialog
             }
 
             var role = roleList[0];
+            string userName = loginData?.UserName ?? "";
+            string kuroAvatarUrl = loginData?.HeadPhotoUrl ?? "";
+
+            if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(kuroAvatarUrl))
+            {
+                var userInfo = await KuroBbsClient.Instance.GetUserInfoAsync(token, role.UserId);
+                if (userInfo is { IsSuccess: true, Data: { } info })
+                {
+                    if (string.IsNullOrWhiteSpace(userName) && !string.IsNullOrWhiteSpace(info.UserName))
+                    {
+                        userName = info.UserName.Trim();
+                    }
+                    if (string.IsNullOrWhiteSpace(kuroAvatarUrl) && !string.IsNullOrWhiteSpace(info.HeadUrl))
+                    {
+                        kuroAvatarUrl = info.HeadUrl.Trim();
+                    }
+                }
+            }
             var account = new KuroBbsAccount
             {
                 Token = token,
                 Did = did,
                 Phone = phoneUsed,
                 UserId = role.UserId,
+                UserName = userName,
                 RoleId = role.RoleId,
                 RoleName = role.RoleName,
                 AvatarUrl = role.AvatarUrl,
-                KuroAvatarUrl = loginData?.HeadPhotoUrl ?? "",
+                KuroAvatarUrl = kuroAvatarUrl,
             };
             KuroBbsAccountStore.AddOrUpdate(account);
             ResultIndex = KuroBbsAccountStore.CurrentIndex;

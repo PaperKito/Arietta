@@ -1,9 +1,13 @@
 ﻿using Microsoft.Extensions.Logging;
+using Microsoft.UI.Xaml.Controls;
 using Arietta.Core;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -32,18 +36,37 @@ public static class GamePackService
             Directory.CreateDirectory(Root);
             foreach (string dir in Directory.EnumerateDirectories(Root))
             {
+
                 string manifest = Path.Combine(dir, ManifestFileName);
-                if (!File.Exists(manifest))
+                PluginHost.PluginLoader.LoadedPlugin? plugin = PluginHost.PluginLoader.ForFolder(dir);
+                GamePack loaded;
+                if (File.Exists(manifest))
+                {
+                    loaded = GamePack.Load(manifest);
+                    if (loaded.IsValid && plugin is { } manifestPlugin)
+                    {
+                        loaded = PluginHost.PackManifestMerger.Apply(
+                            loaded, manifest, manifestPlugin.BuildManifestDraft());
+                    }
+                }
+                else if (plugin?.BuildManifestDraft() is { } draft)
+                {
+                    loaded = GamePack.FromDraft(draft, dir, plugin.PackId);
+                }
+                else
                 {
                     continue;
                 }
-                GamePack pack = GamePack.Load(manifest);
-                GamePackSignatureVerifier.Result sig = GamePackSignatureVerifier.Verify(pack.Folder);
-                pack.AuthorVerified = sig.Verified;
-                pack.Author = sig.Verified ? sig.Author : null;
-                pack.SignatureReason = sig.Verified ? null : sig.Reason;
-                pack.ExePath = ResolveExe(pack);
-                _packs.Add(pack);
+                GamePackSignatureVerifier.Result sig = GamePackSignatureVerifier.Verify(loaded.Folder);
+
+                foreach (GamePack pack in loaded.ExpandServers())
+                {
+                    pack.AuthorVerified = sig.Verified;
+                    pack.Author = sig.Verified ? sig.Author : null;
+                    pack.SignatureReason = sig.Verified ? null : sig.Reason;
+                    pack.ExePath = ResolveExe(pack);
+                    _packs.Add(pack);
+                }
             }
         }
         catch (Exception ex)
@@ -53,8 +76,30 @@ public static class GamePackService
         _packs.Sort((a, b) =>
         {
             int byOrder = a.Order.CompareTo(b.Order);
-            return byOrder != 0 ? byOrder : string.Compare(a.DisplayName, b.DisplayName, StringComparison.CurrentCulture);
+            if (byOrder != 0)
+            {
+                return byOrder;
+            }
+            int byName = string.Compare(a.DisplayName, b.DisplayName, StringComparison.CurrentCulture);
+            if (byName != 0)
+            {
+                return byName;
+            }
+            int byGroup = string.Compare(a.GroupId, b.GroupId, StringComparison.Ordinal);
+            return byGroup != 0 ? byGroup : a.ServerIndex.CompareTo(b.ServerIndex);
         });
+
+        foreach (GamePack pack in _packs.GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase).Select(g => g.First()))
+        {
+            try
+            {
+                Arietta.Features.Sync.PackDataService.EnsureImported(pack);
+            }
+            catch (Exception ex)
+            {
+                AppConfig.GetLogger("GamePack").LogWarning(ex, "Pack data import failed for {Id}", pack.Id);
+            }
+        }
 
         GameRegistry.Invalidate();
     }
@@ -83,15 +128,18 @@ public static class GamePackService
 
     private static string ExeConfigKey(string id) => $"PackExePath_{id}";
 
-    public static bool IsEnabled(GamePack pack) => AppConfig.GetConfig(EnabledConfigKey(pack.Id)) != "0";
+    public static bool IsEnabled(GamePack pack) => AppConfig.GetConfig(EnabledConfigKey(GroupKeyFor(pack))) != "0";
 
 
     public static void SetEnabled(GamePack pack, bool enabled)
     {
-        AppConfig.SetConfig(EnabledConfigKey(pack.Id), enabled ? null : "0");
+        AppConfig.SetConfig(EnabledConfigKey(GroupKeyFor(pack)), enabled ? null : "0");
         GameRegistry.Invalidate();
         Changed?.Invoke();
     }
+
+    private static string GroupKeyFor(GamePack pack)
+        => string.IsNullOrEmpty(pack.GroupId) ? pack.Id : pack.GroupId;
 
 
     private static string EnabledConfigKey(string id) => $"PackEnabled_{id}";
@@ -264,6 +312,341 @@ public static class GamePackService
                 Pack = pack,
             };
         }
+    }
+
+    public static async Task<JsonElement> RunProviderAsync(GamePack pack, string method, object? reqParams,
+        int timeoutSeconds = 30)
+    {
+        GamePackProvider? provider = pack.Provider;
+
+        if ((provider is null || string.IsNullOrWhiteSpace(provider.Command))
+            && Arietta.Features.PluginHost.PluginLoader.ForPack(pack.Id)?.Handles(method) != true)
+        {
+            throw new InvalidOperationException("该游戏包没有配置 provider。");
+        }
+        return await RunProviderAsync(pack, provider, method, reqParams, timeoutSeconds);
+    }
+
+    public static bool CanProvide(GamePack pack, string method)
+        => Arietta.Features.PluginHost.PluginLoader.ForPack(pack.Id)?.Handles(method) == true
+           || (pack.Provider is { } p && !string.IsNullOrWhiteSpace(p.Command));
+
+    private static (string Code, string Message) ReadProviderError(JsonElement root)
+    {
+        string code = "provider_error";
+        string message = "";
+        if (root.TryGetProperty("error", out JsonElement error))
+        {
+            if (error.ValueKind == JsonValueKind.Object)
+            {
+                message = error.TryGetProperty("message", out JsonElement msg) ? msg.GetString() ?? "" : "";
+                code = error.TryGetProperty("code", out JsonElement c) ? c.GetString() ?? "provider_error" : "provider_error";
+            }
+            else
+            {
+                message = error.GetString() ?? "";
+            }
+        }
+        return (code, message);
+    }
+
+    public static async Task<JsonElement> RunProviderAsync(GamePack pack, GamePackProvider? provider, string method,
+        object? reqParams, int timeoutSeconds = 30)
+    {
+
+        var plugin = Arietta.Features.PluginHost.PluginLoader.ForPack(pack.Id);
+        if (plugin?.Handles(method) == true)
+        {
+            var pluginParams = reqParams is null
+                ? new System.Text.Json.Nodes.JsonObject()
+                : JsonSerializer.SerializeToNode(reqParams) as System.Text.Json.Nodes.JsonObject
+                  ?? new System.Text.Json.Nodes.JsonObject();
+            pluginParams["ui_lang"] = GamePack.LanguageTagFor(Arietta.Localization.UiLanguage.Current);
+            using var pluginCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+            string pluginLine = await plugin.InvokeAsync(method, pluginParams.ToJsonString(), pluginCts.Token)
+                .ConfigureAwait(false);
+            using var pluginDoc = JsonDocument.Parse(pluginLine);
+            JsonElement pluginRoot = pluginDoc.RootElement;
+
+            TryShowPackToast(pluginRoot);
+            if (pluginRoot.GetProperty("ok").GetBoolean())
+            {
+                return pluginRoot.GetProperty("result").Clone();
+            }
+            (string pluginCode, string pluginMessage) = ReadProviderError(pluginRoot);
+            throw new PackProviderException(pluginCode,
+                string.IsNullOrWhiteSpace(pluginMessage) ? "provider 返回失败。" : pluginMessage);
+        }
+
+        if (provider is null || string.IsNullOrWhiteSpace(provider.Command))
+        {
+            throw new InvalidOperationException("该游戏包没有配置 provider。");
+        }
+
+        string command = provider.Command.Trim();
+        string fileName = command;
+        if (!Path.IsPathRooted(command) && !string.IsNullOrWhiteSpace(pack.Folder))
+        {
+            string local = Path.GetFullPath(Path.Combine(pack.Folder, command));
+            if (File.Exists(local))
+            {
+                fileName = local;
+            }
+        }
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = fileName,
+            Arguments = string.Join(" ", provider.Args),
+            WorkingDirectory = pack.Folder,
+            UseShellExecute = false,
+
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+
+            EnvironmentVariables = { ["PYTHONIOENCODING"] = "utf-8", ["PYTHONUTF8"] = "1" },
+        };
+
+        using Process? process = Process.Start(psi);
+        if (process is null)
+        {
+            throw new InvalidOperationException($"无法启动 provider：{provider.Command}");
+        }
+
+        try
+        {
+
+            var paramsNode = reqParams is null
+                ? new System.Text.Json.Nodes.JsonObject()
+                : JsonSerializer.SerializeToNode(reqParams) as System.Text.Json.Nodes.JsonObject
+                  ?? new System.Text.Json.Nodes.JsonObject();
+            paramsNode["ui_lang"] = GamePack.LanguageTagFor(Arietta.Localization.UiLanguage.Current);
+            string request = JsonSerializer.Serialize(new { id = 1, method, @params = paramsNode });
+            await process.StandardInput.WriteLineAsync(request);
+            await process.StandardInput.DisposeAsync();
+
+            Task<string?> readTask = process.StandardOutput.ReadLineAsync();
+            if (await Task.WhenAny(readTask, Task.Delay(TimeSpan.FromSeconds(timeoutSeconds))) != readTask)
+            {
+                try { process.Kill(); } catch { }
+                throw new TimeoutException($"provider 响应超时（{timeoutSeconds}s）。");
+            }
+
+            string? line = await readTask;
+            string stderr = (await process.StandardError.ReadToEndAsync()).Trim();
+            if (stderr.Length > 200)
+            {
+                stderr = stderr[..200];
+            }
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                throw new InvalidOperationException(
+                    "provider 没有返回数据。" + (stderr.Length == 0 ? "" : $"\n{stderr}"));
+            }
+
+            using var doc = JsonDocument.Parse(line);
+            JsonElement root = doc.RootElement;
+            TryShowPackToast(root);
+            if (root.GetProperty("ok").GetBoolean())
+            {
+                return root.GetProperty("result").Clone();
+            }
+            (string code, string message) = ReadProviderError(root);
+            throw new PackProviderException(code,
+                string.IsNullOrWhiteSpace(message) ? "provider 返回失败。" : message);
+        }
+        finally
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill();
+                }
+            }
+            catch { }
+        }
+    }
+
+    private static void PushProviderStreamLine(string line, Action<JsonElement> onLine)
+    {
+        using var doc = JsonDocument.Parse(line);
+        JsonElement root = doc.RootElement;
+        if (root.GetProperty("ok").GetBoolean())
+        {
+            onLine(root.GetProperty("result").Clone());
+            return;
+        }
+        (string code, string message) = ReadProviderError(root);
+        throw new PackProviderException(code,
+            string.IsNullOrWhiteSpace(message) ? "provider 返回失败。" : message);
+    }
+
+    public static async Task RunProviderStreamAsync(GamePack pack, GamePackProvider provider, string method,
+        object? reqParams, Action<JsonElement> onLine, CancellationToken ct, Action<string>? onStderr = null)
+    {
+
+        var plugin = Arietta.Features.PluginHost.PluginLoader.ForPack(pack.Id);
+        if (plugin?.Handles(method) == true)
+        {
+            var pluginParams = reqParams is null
+                ? new System.Text.Json.Nodes.JsonObject()
+                : JsonSerializer.SerializeToNode(reqParams) as System.Text.Json.Nodes.JsonObject
+                  ?? new System.Text.Json.Nodes.JsonObject();
+            pluginParams["ui_lang"] = GamePack.LanguageTagFor(Arietta.Localization.UiLanguage.Current);
+
+            pluginParams["pack_dir"] = pack.Folder ?? "";
+            await plugin.InvokeStreamAsync(method, pluginParams.ToJsonString(), ct,
+                line => PushProviderStreamLine(line, onLine)).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return;
+        }
+
+        if (provider is null || string.IsNullOrWhiteSpace(provider.Command))
+        {
+            throw new InvalidOperationException("该游戏包没有配置 provider。");
+        }
+
+        string command = provider.Command.Trim();
+        string fileName = command;
+        if (!Path.IsPathRooted(command) && !string.IsNullOrWhiteSpace(pack.Folder))
+        {
+            string local = Path.GetFullPath(Path.Combine(pack.Folder, command));
+            if (File.Exists(local))
+            {
+                fileName = local;
+            }
+        }
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = fileName,
+            Arguments = string.Join(" ", provider.Args),
+            WorkingDirectory = pack.Folder,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+
+        using var process = Process.Start(psi)
+            ?? throw new InvalidOperationException($"无法启动 provider：{provider.Command}");
+        using var cancelReg = ct.Register(() => { try { process.Kill(true); } catch { } });
+        try
+        {
+            var paramsNode = reqParams is null
+                ? new System.Text.Json.Nodes.JsonObject()
+                : JsonSerializer.SerializeToNode(reqParams) as System.Text.Json.Nodes.JsonObject
+                  ?? new System.Text.Json.Nodes.JsonObject();
+            paramsNode["ui_lang"] = GamePack.LanguageTagFor(Arietta.Localization.UiLanguage.Current);
+            string request = JsonSerializer.Serialize(new { id = 1, method, @params = paramsNode });
+            await process.StandardInput.WriteLineAsync(request);
+            await process.StandardInput.DisposeAsync();
+
+            Task stderrTask = Task.Run(async () =>
+            {
+                try
+                {
+                    while (await process.StandardError.ReadLineAsync(CancellationToken.None) is { } line)
+                    {
+                        onStderr?.Invoke(line);
+                    }
+                }
+                catch { }
+            }, CancellationToken.None);
+
+            while (await process.StandardOutput.ReadLineAsync(ct) is { } line)
+            {
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
+                PushProviderStreamLine(line, onLine);
+            }
+            await process.WaitForExitAsync(CancellationToken.None);
+            if (process.ExitCode != 0)
+            {
+                throw new InvalidOperationException($"provider 进程异常退出（退出码 {process.ExitCode}）。");
+            }
+            await stderrTask;
+        }
+        finally
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(true);
+                }
+            }
+            catch { }
+        }
+    }
+
+    private static void TryShowPackToast(JsonElement root)
+    {
+        try
+        {
+            if (!root.TryGetProperty("toast", out JsonElement toast)
+                || toast.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            string? title = ReadToastText(toast, "title", 200);
+            string? message = ReadToastText(toast, "message", 1000);
+            if (title is null && message is null)
+            {
+                return;
+            }
+
+            string level = (ReadToastText(toast, "severity", 32) ?? "informational").ToLowerInvariant();
+            InfoBarSeverity severity = level switch
+            {
+                "success" => InfoBarSeverity.Success,
+                "warning" => InfoBarSeverity.Warning,
+                "error" => InfoBarSeverity.Error,
+                _ => InfoBarSeverity.Informational,
+            };
+
+            int duration = 5000;
+            if (toast.TryGetProperty("duration", out JsonElement durationEl)
+                && durationEl.ValueKind == JsonValueKind.Number
+                && durationEl.TryGetInt32(out int ms))
+            {
+                duration = Math.Clamp(ms, 0, 30000);
+            }
+
+            Arietta.Helpers.InAppToast.MainWindow?.ShowSingle(severity, title, message, duration);
+            AppConfig.GetLogger("GamePack").LogDebug("Pack toast: {Severity} {Title}", severity, title);
+        }
+        catch (Exception ex)
+        {
+            AppConfig.GetLogger("GamePack").LogDebug(ex, "Pack toast ignored");
+        }
+    }
+
+
+    private static string? ReadToastText(JsonElement obj, string name, int maxLength)
+    {
+        if (!obj.TryGetProperty(name, out JsonElement el) || el.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+        string? text = el.GetString();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+        return text.Length > maxLength ? text[..maxLength] : text;
     }
 
 }

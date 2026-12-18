@@ -238,6 +238,9 @@ public sealed class GameResourceEntry
 
     [JsonPropertyName("fromFolder")]
     public string? FromFolder { get; set; }
+
+    [JsonIgnore]
+    public string? Url { get; set; }
 }
 
 public sealed class GameResourceList

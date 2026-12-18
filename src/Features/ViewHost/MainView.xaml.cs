@@ -1,9 +1,11 @@
-﻿using GameEntry = Arietta.Core.GameRegistry.GameEntry;
+﻿using System.Collections.Generic;
+using GameEntry = Arietta.Core.GameRegistry.GameEntry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.Extensions.Logging;
 using Arietta.Core;
 using Arietta.Features.Background;
 using Arietta.Features.DynamicBackground;
@@ -40,6 +42,8 @@ public sealed partial class MainView : UserControl
         CurrentGameBiz = GameSelectorControl.CurrentGameBiz ?? GameBiz.WutheringWavesGlobal;
         CurrentGameEntry = GameSelectorControl.CurrentGameEntry ?? GameRegistry.GetEntry(CurrentGameBiz);
 
+        ApplyPackStrings();
+
         UpdateNavVisibility();
         LoadCustomBackground(null, null);
         GameLauncherSettingDialog.CustomBackgroundChanged += LoadCustomBackground;
@@ -64,7 +68,7 @@ public sealed partial class MainView : UserControl
         try
         {
 
-            BackgroundItem? item = GameSelectorControl.HasSelection ? BackgroundGallery.Resolve(CurrentGameBiz) : null;
+            BackgroundItem? item = GameSelectorControl.HasSelection ? BackgroundGallery.Resolve(CurrentGameBiz, CurrentGameEntry) : null;
 
             if (item is { Kind: BackgroundKind.Video } && item.FilePath is { Length: > 0 } video)
             {
@@ -77,7 +81,7 @@ public sealed partial class MainView : UserControl
 
                 UpdateSloganLayer(item.IsOfficial);
 
-                BackgroundAccentService.Apply(poster, DispatcherQueue);
+                BackgroundAccentService.Apply(poster, DispatcherQueue, item?.DeclaredAccent);
                 return;
             }
 
@@ -99,7 +103,7 @@ public sealed partial class MainView : UserControl
                 Image_Background.Source = DefaultBackground;
             }
 
-            BackgroundAccentService.Apply(item?.FilePath, DispatcherQueue);
+            BackgroundAccentService.Apply(item?.FilePath, DispatcherQueue, item?.DeclaredAccent);
         }
         catch
         {
@@ -163,6 +167,9 @@ public sealed partial class MainView : UserControl
         }
     }
 
+    private static void ApplyPackStrings()
+        => Localization.Lang.Instance.SetPackStrings(CurrentGameEntry?.Pack?.Strings);
+
     private void OnPackEnableChanged()
     {
         try
@@ -171,6 +178,7 @@ public sealed partial class MainView : UserControl
             bool has = GameSelectorControl.HasSelection;
             CurrentGameBiz = GameSelectorControl.CurrentGameBiz ?? GameBiz.WutheringWavesGlobal;
             CurrentGameEntry = GameSelectorControl.CurrentGameEntry;
+            ApplyPackStrings();
             UpdateNavVisibility();
             if (has)
             {
@@ -191,6 +199,7 @@ public sealed partial class MainView : UserControl
     {
         CurrentGameBiz = biz;
         CurrentGameEntry = GameSelectorControl.CurrentGameEntry ?? GameRegistry.GetEntry(biz);
+        ApplyPackStrings();
 
         LoadCustomBackground(null, null);
 
@@ -212,17 +221,89 @@ public sealed partial class MainView : UserControl
         bool external = CurrentGameEntry?.IsExternal == true;
         GameEntry entry = CurrentGameEntry ?? GameRegistry.GetEntry(CurrentGameBiz);
         NavigationViewItem_Launcher.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
-        NavigationViewItem_GameSetting.Visibility = has && (!external || entry.Pack?.Settings is not null)
+
+        bool packHasSettings = entry.Pack?.Settings is not null || entry.Pack?.SettingsProvider is not null;
+        NavigationViewItem_GameSetting.Visibility = has && (!external || packHasSettings)
             ? Visibility.Visible
             : Visibility.Collapsed;
-        NavigationViewItem_Screenshot.Visibility = has && !external ? Visibility.Visible : Visibility.Collapsed;
+
+        bool packHasScreenshots = entry.Pack?.Capabilities.Screenshots is { Count: > 0 };
+        NavigationViewItem_Screenshot.Visibility = has && (!external || packHasScreenshots)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         NavigationViewItem_GachaLog.Visibility = has && entry.HasGachaPage
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        NavigationViewItem_KuroBbs.Visibility = has && !external && !CurrentGameBiz.IsOverseas()
+        bool packCommunity = external && entry.Pack?.Capabilities.Community == true;
+        NavigationViewItem_KuroBbs.Visibility = has
+            && (packCommunity || (!external && !CurrentGameBiz.IsOverseas()))
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+        RefreshPluginNavItems(has);
+    }
+
+    private readonly List<DependencyObject> _pluginNavItems = new();
+    private readonly HashSet<string> _pluginNavIds = new(StringComparer.Ordinal);
+
+    private void RefreshPluginNavItems(bool hasSelection)
+    {
+        foreach (DependencyObject old in _pluginNavItems)
+        {
+            MainView_NavigationView.MenuItems.Remove(old);
+        }
+        _pluginNavItems.Clear();
+        _pluginNavIds.Clear();
+        if (!hasSelection)
+        {
+            return;
+        }
+        if (CurrentGameEntry?.IsExternal == true
+            && CurrentGameEntry.Pack is { } pack
+            && Features.PluginHost.PluginLoader.ForPack(pack.Id) is { } plugin
+            && plugin.GetMainNavItems() is { } items)
+        {
+            foreach (Arietta.PluginApi.PluginMainNavItem mi in items)
+            {
+                if (string.IsNullOrWhiteSpace(mi.Id))
+                {
+                    continue;
+                }
+                if (mi.Separator)
+                {
+                    var sep = new Microsoft.UI.Xaml.Controls.NavigationViewItemSeparator();
+                    MainView_NavigationView.MenuItems.Add(sep);
+                    _pluginNavItems.Add(sep);
+                }
+                var nav = new Microsoft.UI.Xaml.Controls.NavigationViewItem
+                {
+                    Tag = mi.Id,
+                    Content = new Microsoft.UI.Xaml.Controls.TextBlock
+                    {
+                        Text = mi.Label,
+                        VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                    },
+                };
+                Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(nav, mi.Label);
+                if (!string.IsNullOrWhiteSpace(mi.Glyph))
+                {
+                    nav.Icon = new Microsoft.UI.Xaml.Controls.FontIcon { Glyph = mi.Glyph };
+                }
+                MainView_NavigationView.MenuItems.Add(nav);
+                _pluginNavItems.Add(nav);
+                _pluginNavIds.Add(mi.Id);
+            }
+            if (items.Count > 0)
+            {
+                try
+                {
+                    AppConfig.GetLogger("PluginHost").LogInformation(
+                        "Main nav: plugin {Pack} added {Count} item(s)", pack.Id, items.Count);
+                }
+                catch { }
+            }
+        }
     }
 
 
@@ -240,7 +321,22 @@ public sealed partial class MainView : UserControl
             }
             else if (args.InvokedItemContainer is NavigationViewItem item)
             {
-                var type = item.Tag switch
+                var tag = item.Tag as string;
+
+                if (tag is not null && _pluginNavIds.Contains(tag))
+                {
+                    Type? pluginPage = CurrentGameEntry?.IsExternal == true
+                        && CurrentGameEntry.Pack is { } pluginPack
+                        && Features.PluginHost.PluginLoader.ForPack(pluginPack.Id) is { } navPlugin
+                            ? navPlugin.ResolveContentType(tag)
+                            : null;
+                    if (pluginPage is not null)
+                    {
+                        NavigateTo(pluginPage);
+                    }
+                    return;
+                }
+                var type = tag switch
                 {
                     nameof(LauncherPage) => typeof(LauncherPage),
                     nameof(GameSettingPage) => typeof(GameSettingPage),
@@ -264,6 +360,51 @@ public sealed partial class MainView : UserControl
         if (page == typeof(GameSettingPage) && CurrentGameEntry?.IsExternal == true)
         {
             page = typeof(Features.GamePacks.PackSettingsPage);
+        }
+
+        if (page == typeof(KuroBbsPage)
+            && CurrentGameEntry?.IsExternal == true
+            && CurrentGameEntry.Pack?.Capabilities.Community == true)
+        {
+            page = typeof(Features.GamePacks.PackCommunityPage);
+            param = null;
+        }
+
+        if (page == typeof(GachaLogPage)
+            && CurrentGameEntry?.IsExternal == true
+            && CurrentGameEntry.Pack?.Capabilities.Gacha == true)
+        {
+            page = typeof(Features.GamePacks.PackGachaPage);
+            param = null;
+        }
+
+        if (page.Assembly != typeof(MainView).Assembly)
+        {
+            try
+            {
+                object instance = Activator.CreateInstance(page)
+                    ?? throw new InvalidOperationException($"Cannot create plugin page {page.FullName}");
+                MainView_Frame.Content = instance;
+                if (instance is Arietta.PluginApi.IPluginPageInitialize initializable)
+                {
+                    _ = initializable.InitializeAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                AppConfig.GetLogger("PluginHost").LogError(ex, "Failed to open plugin page {Page}", page.FullName);
+                MainView_Frame.Navigate(typeof(Features.GamePacks.PackCommunityPage));
+            }
+            if (page.Name is nameof(LauncherPage))
+            {
+                MainView_NavigationView.SelectedItem = NavigationViewItem_Launcher;
+                Border_OverlayMask.Opacity = 0;
+            }
+            else
+            {
+                Border_OverlayMask.Opacity = 1;
+            }
+            return;
         }
         MainView_Frame.Navigate(page, param, infoOverride);
         if (page.Name is nameof(LauncherPage))

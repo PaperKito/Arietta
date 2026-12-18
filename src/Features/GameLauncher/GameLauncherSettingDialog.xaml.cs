@@ -69,6 +69,12 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
             ServerCode = entry.ServerCode,
         };
         this.InitializeComponent();
+
+        var (baseW, baseH) = Arietta.Features.ViewHost.WindowSizeSettings.GetSize(Arietta.Features.ViewHost.WindowSizeTier.Small);
+        var (winW, winH) = Arietta.Features.ViewHost.WindowSizeSettings.GetSize(Arietta.Features.ViewHost.WindowSizeSettings.Current);
+        Grid_Root.Width = 800 * winW / (double)baseW;
+        Grid_Root.Height = 480 * winH / (double)baseH;
+
         InitializeFromConfig();
 
         this.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(Dialog_PointerPressed), false);
@@ -125,6 +131,10 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
 
     public Visibility BannerScaleUpVisibility => EnableBannerAndPost ? Visibility.Visible : Visibility.Collapsed;
 
+    public Visibility PosterToggleVisibility => GameRegistry.GetEntry(CurrentGameBiz)?.Pack is null
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
     public int BannerScaleUpMode
     {
         get => _bannerScaleUpMode;
@@ -158,10 +168,139 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
                     CurrentGameBiz,
                     value && CustomBg is { Length: > 0 } ? Path.GetFileName(CustomBg) : null);
                 CustomBackgroundChanged?.Invoke(this, CustomBg ?? "");
+
+                RefreshCustomBgPreview();
             }
         }
     }
-    public string? CustomBg { get; set => SetProperty(ref field, value); }
+    public string? CustomBg
+    {
+        get => field;
+        set
+        {
+            if (SetProperty(ref field, value))
+            {
+
+                RefreshCustomBgPreview();
+            }
+        }
+    }
+
+    private ImageSource? _customBgPreview;
+
+    public ImageSource? CustomBgPreview { get => _customBgPreview; set => SetProperty(ref _customBgPreview, value); }
+
+    public bool CustomBgPreviewIsVideo => !EnableCustomBg
+        && CustomBg is { Length: > 0 } path
+        && BackgroundGallery.IsVideoPath(path)
+        && File.Exists(path);
+
+    public bool CustomBgPreviewEmpty => !CustomBgPreviewIsVideo && CustomBgPreview is null;
+
+    private void RefreshCustomBgPreview()
+    {
+        OnPropertyChanged(nameof(CustomBgPreviewIsVideo));
+        OnPropertyChanged(nameof(CustomBgPreviewEmpty));
+        if (CustomBgPreviewIsVideo)
+        {
+            CustomBgPreview = null;
+            StartPreviewVideo(CustomBg!);
+        }
+        else
+        {
+            StopPreviewVideo();
+
+            CustomBgPreview = EnableCustomBg ? null : BackgroundGallery.GetPreview(CustomBg, 800 * _qualityPercent / 100);
+        }
+        OnPropertyChanged(nameof(CustomBgPreviewEmpty));
+    }
+
+    private Windows.Media.Playback.MediaPlayer? _previewPlayer;
+    private string? _previewPath;
+
+    private void StartPreviewVideo(string path)
+    {
+        try
+        {
+            if (_previewPlayer is null)
+            {
+                _previewPlayer = new Windows.Media.Playback.MediaPlayer
+                {
+                    IsLoopingEnabled = true,
+                    IsMuted = true,
+                };
+                Player_PreviewVideo.SetMediaPlayer(_previewPlayer);
+            }
+
+            if (!string.Equals(_previewPath, path, StringComparison.OrdinalIgnoreCase))
+            {
+                _previewPlayer.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(path));
+                _previewPath = path;
+            }
+            UpdatePreviewVideoRenderScale();
+            UpdatePreviewVideoPlayback();
+        }
+        catch { }
+    }
+
+    private void StopPreviewVideo()
+    {
+        try { _previewPlayer?.Pause(); } catch { }
+    }
+
+    private void UpdatePreviewVideoPlayback()
+    {
+        if (_previewPlayer?.Source is null)
+        {
+            return;
+        }
+        try
+        {
+            if (FlipView_Settings.SelectedIndex == 2)
+            {
+                UpdatePreviewVideoRenderScale();
+                _previewPlayer.Play();
+            }
+            else
+            {
+                _previewPlayer.Pause();
+            }
+        }
+        catch { }
+    }
+
+    private void Grid_BackgroundDragIn_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        ((Grid)sender).Height = e.NewSize.Width * 9 / 16;
+        UpdatePreviewVideoRenderScale();
+    }
+
+    private void UpdatePreviewVideoRenderScale()
+    {
+        if (_qualityPercent >= 100)
+        {
+            Player_PreviewVideo.Width = double.NaN;
+            Player_PreviewVideo.Height = double.NaN;
+            Player_PreviewVideo.HorizontalAlignment = HorizontalAlignment.Stretch;
+            Player_PreviewVideo.VerticalAlignment = VerticalAlignment.Stretch;
+            Player_PreviewVideo.RenderTransform = null;
+            return;
+        }
+        double scale = _qualityPercent / 100.0;
+        double width = Grid_BackgroundDragIn.ActualWidth;
+        double height = Grid_BackgroundDragIn.ActualHeight;
+        if (width <= 0 || height <= 0)
+        {
+
+            return;
+        }
+        Player_PreviewVideo.Width = width * scale;
+        Player_PreviewVideo.Height = height * scale;
+        Player_PreviewVideo.HorizontalAlignment = HorizontalAlignment.Center;
+        Player_PreviewVideo.VerticalAlignment = VerticalAlignment.Center;
+        Player_PreviewVideo.RenderTransform = new Microsoft.UI.Xaml.Media.ScaleTransform { ScaleX = 1 / scale, ScaleY = 1 / scale };
+        Player_PreviewVideo.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+    }
 
     private double _videoBgVolume;
 
@@ -250,24 +389,23 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         DynamicBackgroundHost.Current?.SetFpsCap(fps);
     }
 
-    private string _bgQuality = "auto";
-    public string BgQuality
-    {
-        get => _bgQuality;
-        set
-        {
-            if (SetProperty(ref _bgQuality, value))
-            {
-                AppConfig.SetConfig(DynamicBackgroundStore.QualityConfigKey, value);
-                DynamicBackgroundHost.Current?.SetQuality(value);
-            }
-        }
-    }
+    private int _qualityPercent = 100;
 
     public int BgQualityIndex
     {
-        get => _bgQuality switch { "high" => 1, "medium" => 2, "low" => 3, _ => 0 };
-        set => BgQuality = value switch { 1 => "high", 2 => "medium", 3 => "low", _ => "auto" };
+        get => _qualityPercent switch { 75 => 1, 50 => 2, 25 => 3, _ => 0 };
+        set
+        {
+            int pct = value switch { 1 => 75, 2 => 50, 3 => 25, _ => 100 };
+            if (pct != _qualityPercent)
+            {
+                _qualityPercent = pct;
+                AppConfig.SetConfig(DynamicBackgroundStore.QualityConfigKey, pct.ToString());
+                DynamicBackgroundHost.Current?.SetQuality(pct);
+
+                RefreshCustomBgPreview();
+            }
+        }
     }
 
     private bool _pauseOnGameRun;
@@ -422,9 +560,8 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
 
         _fpsCapValue = fpsCap is >= 10 and <= 60 ? fpsCap : 30;
         Box_FpsCap.Value = _fpsCapValue;
-        var configuredQuality = AppConfig.GetConfig(DynamicBackgroundStore.QualityConfigKey);
-        _bgQuality = configuredQuality is "high" or "medium" or "low" ? configuredQuality : "auto";
-        OnPropertyChanged(nameof(BgQuality));
+        _qualityPercent = DynamicBackgroundStore.ParseQualityPercent(AppConfig.GetConfig(DynamicBackgroundStore.QualityConfigKey));
+        OnPropertyChanged(nameof(BgQualityIndex));
         _pauseOnGameRun = AppConfig.GetConfig(DynamicBackgroundStore.PauseOnGameConfigKey) != "0";
         OnPropertyChanged(nameof(PauseOnGameRun));
         StartGameArgument = AppConfig.GetConfig(GameRegistry.GetStartGameArgumentConfigKey(CurrentGameBiz));
@@ -488,6 +625,9 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
 
     private TaskCompletionSource<bool>? _repairExitTcs;
     private bool _allowClose;
+
+    private void GameLauncherSettingDialog_Closed(ContentDialog sender, ContentDialogClosedEventArgs args)
+        => StopPreviewVideo();
 
     private void GameLauncherSettingDialog_Closing(ContentDialog sender, ContentDialogClosingEventArgs args)
     {
@@ -1064,15 +1204,13 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         string target = await CopyBackgroundAsync(source, ext);
         AppConfig.SetConfig(GameRegistry.GetCustomBgConfigKey(CurrentGameBiz), target);
         CustomBg = target;
-        BackgroundGallery.SetSelectedId(CurrentGameBiz, Path.GetFileName(target));
+
+        RefreshCustomBgPreview();
         if (EnableCustomBg)
         {
-            CustomBackgroundChanged?.Invoke(this, target);
-        }
-        else
-        {
 
-            EnableCustomBg = true;
+            BackgroundGallery.SetSelectedId(CurrentGameBiz, Path.GetFileName(target));
+            CustomBackgroundChanged?.Invoke(this, target);
         }
         return target;
     }
@@ -1201,6 +1339,7 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         {
             item.IsSelected = true;
         }
+        UpdatePreviewVideoPlayback();
     }
 
     private void FlipView_Settings_Loaded(object sender, RoutedEventArgs e)
@@ -1232,10 +1371,21 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
     private void Grid_BackgroundDragIn_DragOver(object sender, DragEventArgs e)
     {
         e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+        Tip_DragOverPreview.Opacity = 1;
     }
+
+    private void Grid_BackgroundDragIn_DragLeave(object sender, DragEventArgs e)
+        => Tip_DragOverPreview.Opacity = 0;
+
+    private void Grid_BackgroundDragIn_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        => Tip_DragOverPreview.Opacity = 1;
+
+    private void Grid_BackgroundDragIn_PointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        => Tip_DragOverPreview.Opacity = 0;
 
     private async void Grid_BackgroundDragIn_Drop(object sender, DragEventArgs e)
     {
+        Tip_DragOverPreview.Opacity = 0;
         try
         {
             var deferral = e.GetDeferral();

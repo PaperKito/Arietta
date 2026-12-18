@@ -2,6 +2,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Arietta.Core;
 using Arietta.Features.ViewHost;
 using Arietta.Frameworks;
 using Arietta.Helpers;
@@ -39,7 +40,9 @@ public sealed partial class ScreenshotPage : PageBase
     {
         try
         {
-            var folders = ScreenshotService.GetFolders(MainView.CurrentGameBiz);
+
+            var folders = ScreenshotService.GetFolders(
+                MainView.CurrentGameEntry ?? GameRegistry.GetEntry(MainView.CurrentGameBiz));
             _logger.LogInformation("Screenshot directory candidates: {Folders}", string.Join(" | ", folders));
 
             var files = await Task.Run(() => ScreenshotService.EnumerateImages(folders));
@@ -102,7 +105,8 @@ public sealed partial class ScreenshotPage : PageBase
     {
         try
         {
-            string? folder = ScreenshotService.GetFolders(MainView.CurrentGameBiz).FirstOrDefault();
+            string? folder = ScreenshotService.GetFolders(
+                MainView.CurrentGameEntry ?? GameRegistry.GetEntry(MainView.CurrentGameBiz)).FirstOrDefault();
             if (folder is null)
             {
                 InAppToast.MainWindow?.Warning(Lang.Instance.ScreenshotPage_Empty, Lang.Instance.ScreenshotPage_EmptyDesc);

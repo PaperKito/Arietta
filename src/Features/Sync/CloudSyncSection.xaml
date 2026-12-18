@@ -21,6 +21,8 @@
                            FontWeight="Bold"
                            Text="{x:Bind lang:Lang.Instance.Sync_Title}" />
                 <TextBlock FontSize="12"
+                           MaxWidth="680"
+                           HorizontalAlignment="Left"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            IsTextScaleFactorEnabled="False"
                            TextWrapping="Wrap"

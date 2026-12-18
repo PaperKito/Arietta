@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿using Arietta.Core;
+using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
@@ -14,6 +16,34 @@ public sealed class Lang : INotifyPropertyChanged
     internal void NotifyAll()
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
+    private IReadOnlyDictionary<string, string>? _packStrings;
+
+    private const string PackStringPrefix = "lang:";
+
+    private static readonly IReadOnlyDictionary<string, string> LegacyPackSlots =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["GachaLogPage_ConveneRecords"] = "gacha.title",
+        };
+
+    public void SetPackStrings(IReadOnlyDictionary<string, string>? strings)
+    {
+        if (strings is null)
+        {
+            _packStrings = null;
+        }
+        else
+        {
+            var copy = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in strings)
+            {
+                copy[pair.Key] = pair.Value;
+            }
+            _packStrings = copy;
+        }
+        NotifyAll();
     }
 
 
@@ -48,12 +78,54 @@ public sealed class Lang : INotifyPropertyChanged
         {
             return string.Empty;
         }
+
+        string? packText = Instance.TryPackString(key);
+        if (packText is not null)
+        {
+            return packText;
+        }
         if (Maps.TryGetValue(kind, out var map) && map.TryGetValue(key, out string? translated))
         {
             return translated;
         }
 
+        if (kind != UiLanguageKind.English
+            && Maps.TryGetValue(UiLanguageKind.English, out var en)
+            && en.TryGetValue(key, out string? enText))
+        {
+            return enText;
+        }
+
         return LangZh.Map.TryGetValue(key, out string? cn) ? cn : key;
+    }
+
+    private string? TryPackString(string key)
+    {
+        var strings = _packStrings;
+        if (strings is null)
+        {
+            return null;
+        }
+
+        string? Hit(string name)
+            => strings.TryGetValue(name, out string? value) && !string.IsNullOrWhiteSpace(value)
+                ? value
+                : null;
+
+        string tag = GamePack.LanguageTagFor(UiLanguage.Current);
+        string? text = Hit($"{PackStringPrefix}{key}.{tag}")
+            ?? Hit($"{key}.{tag}")
+            ?? Hit(PackStringPrefix + key)
+            ?? Hit(key);
+        if (text is not null)
+        {
+            return text;
+        }
+        if (LegacyPackSlots.TryGetValue(key, out string? slot) && Hit(slot) is { } legacy)
+        {
+            return legacy;
+        }
+        return null;
     }
 
     public static string Get(string key, params object?[] args)
@@ -96,6 +168,8 @@ public sealed class Lang : INotifyPropertyChanged
 
     public string KuroBbs => T();
     public string KuroBbs_SignIn => T();
+    public string KuroBbs_SignCardTitle => T();
+    public string KuroBbs_Signing => T();
     public string KuroBbs_Role => T();
     public string KuroBbs_ResourceBrief => T();
 
@@ -245,6 +319,11 @@ public sealed class Lang : INotifyPropertyChanged
     public string RolePage_Phantoms => T();
 
     public string GachaLogPage_Refresh => T();
+
+    public string GachaLogPage_FullRefresh => T();
+    public string GachaLogPage_ReadFromLog => T();
+    public string GachaLogPage_ClearLocalCache => T();
+    public string GachaLogPage_LoginCommunity => T();
     public string GachaLogPage_ImportUrl => T();
     public string GachaLogPage_ImportUrlDesc => T();
     public string GachaLogPage_ImportUrlPlaceholder => T();
@@ -326,6 +405,7 @@ public sealed class Lang : INotifyPropertyChanged
     public string AccountSwitcher_Nickname => T();
     public string AccountSwitcher_RoleId => T();
     public string AccountSwitcher_Save => T();
+    public string AccountSwitcher_SaveAccount => T();
     public string AccountSwitcher_Delete => T();
     public string AccountSwitcher_GameRunning => T();
     public string AccountSwitcher_Unsaved => T();
@@ -366,6 +446,7 @@ public sealed class Lang : INotifyPropertyChanged
     public string SpaceCheck_Sub => T();
     public string SpaceCheck_Retry => T();
     public string SpaceCheck_ActualRequired => T();
+    public string SpaceCheck_EstimatedDownload => T();
     public string SpaceCheck_ActualAvailable => T();
     public string SpaceCheck_Enough => T();
     public string SpaceCheck_Short => T();
@@ -400,6 +481,7 @@ public sealed class Lang : INotifyPropertyChanged
     public string Background_OfficialShort => T();
     public string Background_Official => T();
     public string Background_OfficialStatic => T();
+    public string Background_Pack => T();
     public string Background_OpenFolder => T();
     public string Background_AddFailed => T();
     public string InstallGameDialog_Installed => T();
@@ -413,6 +495,7 @@ public sealed class Lang : INotifyPropertyChanged
     public string InstallGameDialog_HardLinkAfterSize => T();
     public string InstallGameDialog_EstimateOnly => T();
     public string InstallGameDialog_SpaceDesc => T();
+    public string InstallGameDialog_SpaceDescDirect => T();
 
     public string InstallGameDialog_TierUHD => T();
     public string InstallGameDialog_TierHD => T();
@@ -440,7 +523,14 @@ public sealed class Lang : INotifyPropertyChanged
     public string SettingPage_GamePack => T();
     public string GamePackPage_Title => T();
     public string GamePackPage_Desc => T();
-    public string GamePackPage_Rescan => T();
+    public string GamePackPage_GetPacks => T();
+    public string GamePackPage_CatalogTitle => T();
+    public string GamePackPage_DevPack => T();
+    public string GamePackPage_CatalogEmpty => T();
+    public string GamePackPage_CatalogFailed => T();
+    public string GamePackPage_CatalogInstalled => T();
+    public string GamePackPage_CatalogUpdate => T();
+    public string GamePackPage_CatalogDownload => T();
     public string GamePackPage_OpenFolder => T();
     public string GamePackPage_Launch => T();
     public string GamePackPage_Empty => T();
@@ -453,7 +543,25 @@ public sealed class Lang : INotifyPropertyChanged
     public string GamePackPage_CapUpdate => T();
     public string GamePackPage_AuthorVerified => T();
     public string GamePackPage_AuthorUnsigned => T();
+    public string GamePackPage_Details => T();
+    public string GamePackPage_ReportIssue => T();
     public string GamePackPage_SettingsEmpty => T();
+    public string GamePackPage_GameRunning => T();
+    public string GamePackPage_CheckUpdates => T();
+    public string GamePackPage_UpToDate => T();
+    public string GamePackPage_UpdateButton => T();
+    public string GamePackPage_Updating => T();
+    public string GamePackPage_UpdateFailed => T();
+    public string GamePackPage_IndexUrl => T();
+    public string GamePackPage_InstallButton => T();
+    public string GamePackPage_DownloadButton => T();
+    public string GamePackPage_Installing => T();
+    public string GamePackPage_Import => T();
+    public string GamePackPage_Imported => T();
+    public string GamePackPage_ImportFailed => T();
+    public string GamePackPage_DropHere => T();
+    public string GamePackPage_ImportPick => T();
+    public string GamePackPage_ImportHint => T();
 
     public string FilePage_DataFolder => T();
     public string FilePage_DataFolderDesc => T();
@@ -471,8 +579,6 @@ public sealed class Lang : INotifyPropertyChanged
     public string FilePage_CleanCache => T();
     public string FilePage_CleanBackgroundCache => T();
 
-    public string FilePage_HardLink => T();
-    public string FilePage_HardLinkDesc => T();
     public string FilePage_SystemUnzip => T();
     public string FilePage_SystemUnzipDesc => T();
     public string FilePage_Enabled => T();
@@ -486,6 +592,11 @@ public sealed class Lang : INotifyPropertyChanged
     public string FilePage_DownloadThreadsAuto => T();
     public string FilePage_DownloadThreadsManual => T();
 
+    public string FilePage_ExtractThreads => T();
+    public string FilePage_ExtractThreadsDesc => T();
+
+    public string PackSettingSectionLabel => T();
+
     public string KuroBbs_RefreshInfo => T();
     public string KuroBbs_Login => T();
 
@@ -497,6 +608,7 @@ public sealed class Lang : INotifyPropertyChanged
     public string Login_TokenPlaceholder => T();
     public string Login_DidPlaceholder => T();
     public string Login_TokenTip => T();
+    public string Login_TokenDownload => T();
     public string Login_PhonePlaceholder => T();
     public string Login_CodePlaceholder => T();
     public string Login_CodeLabel => T();
@@ -585,10 +697,6 @@ public sealed class Lang : INotifyPropertyChanged
     public string GameLauncherSettingDialog_BgFps => T();
     public string GameLauncherSettingDialog_FpsUnlimited => T();
     public string GameLauncherSettingDialog_BgQuality => T();
-    public string GameLauncherSettingDialog_QualityAuto => T();
-    public string GameLauncherSettingDialog_QualityHigh => T();
-    public string GameLauncherSettingDialog_QualityMedium => T();
-    public string GameLauncherSettingDialog_QualityLow => T();
     public string GameLauncherSettingDialog_PauseOnGameRun => T();
     public string GameLauncherSettingDialog_ResourceTier => T();
     public string GameLauncherSettingDialog_TierDownload => T();
@@ -645,6 +753,10 @@ public sealed class Lang : INotifyPropertyChanged
     public string GameSettingPage_ApplyFailed => T();
     public string GameSettingPage_Applied => T();
 
+    public string SettingPage_WindowSize => T();
+    public string WindowSize_Small => T();
+    public string WindowSize_Medium => T();
+    public string WindowSize_Large => T();
     public string SettingPage_WindowBehavior => T();
     public string SettingPage_CloseWindowOption => T();
     public string SettingPage_ExitApp => T();
@@ -742,10 +854,33 @@ public sealed class Lang : INotifyPropertyChanged
     public string GameSelector_TipSwitch => T();
     public string GameSelector_Refresh => T();
     public string GameSelector_PinBar => T();
+    public string GameBiz_Bnb => T();
+    public string GameSelector_PreRegister => T();
+    public string GameSelector_IntroWuwa => T();
+    public string GameSelector_IntroPgr => T();
+    public string GameSelector_IntroBnb => T();
+    public string GameSelector_IntroPackDefault => T();
+    public string GameSelector_IntroPackVendor => T();
+    public string GameSelector_IntroFallback => T();
 
     public string KuroBbs_AccountLevelLabel => T();
     public string KuroBbs_SwitchRole => T();
     public string KuroBbs_ClearAccount => T();
+
+    public string KuroBbs_SettingsAccount => T();
+    public string KuroBbs_ManageAccounts => T();
+    public string KuroBbs_Copy => T();
+    public string KuroBbs_UidCopied => T();
+    public string KuroBbs_EditCredentials => T();
+    public string KuroBbs_LoginOrSwitch => T();
+    public string KuroBbs_AutoSignSection => T();
+    public string KuroBbs_SignStatusSection => T();
+    public string KuroBbs_CommunityShort => T();
+    public string KuroBbs_SignDoneToday => T();
+    public string KuroBbs_SignNotYet => T();
+    public string KuroBbs_SignFailOn => T();
+    public string KuroBbs_CredentialsUpdated => T();
+    public string KuroBbs_PgrNotBound => T();
 
     public string GameBiz_Wuwa => T();
     public string GameBiz_WuwaCn => T();
@@ -781,6 +916,39 @@ public sealed class Lang : INotifyPropertyChanged
 
     public string Adb_DeviceOnline => T();
     public string Adb_DeviceUnauthorized => T();
+
+    public string Adb_ErrListDevices => T();
+    public string Adb_ErrReadUnixSockets => T();
+    public string Adb_ErrForward => T();
+    public string Adb_DiagTitle => T();
+    public string Adb_DiagTime => T();
+    public string Adb_DiagAdbPath => T();
+    public string Adb_DiagDevice => T();
+    public string Adb_DiagModel => T();
+    public string Adb_DiagSystem => T();
+    public string Adb_DiagDebuggable => T();
+    public string Adb_DiagProcessFound => T();
+    public string Adb_DiagProcessMissing => T();
+    public string Adb_DiagSectionActivity => T();
+    public string Adb_DiagSectionWebView => T();
+    public string Adb_DiagSocketTotal => T();
+    public string Adb_DiagReadFailed => T();
+    public string Adb_DiagDevtoolsCount => T();
+    public string Adb_DiagNoDevtools => T();
+    public string Adb_DiagRelatedCount => T();
+    public string Adb_DiagSectionAllSockets => T();
+    public string Adb_EmptyMarker => T();
+    public string Adb_ExecFailed => T();
+    public string Cdp_PageRefreshFailed => T();
+    public string Cdp_Connected => T();
+    public string Cdp_Disconnected => T();
+    public string Cdp_ParseFailed => T();
+    public string Cdp_DidCaptured => T();
+    public string Cdp_TokenCaptured => T();
+    public string Cdp_BothCaptured => T();
+    public string Cdp_RequestCaptured => T();
+    public string Cdp_ResponseBodyFailed => T();
+    public string Cdp_UserIdCaptured => T();
 
     public string Sync_Title => T();
     public string Sync_Description => T();

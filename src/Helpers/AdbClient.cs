@@ -8,6 +8,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Arietta.Localization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -55,7 +56,7 @@ public sealed class AdbClient : IDisposable
     public async Task<IReadOnlyList<AdbDeviceInfo>> GetDevicesAsync(CancellationToken ct = default)
     {
         CommandResult result = await RunAdbAsync("devices -l", ct);
-        EnsureSuccess(result, "列出 adb 设备失败");
+        EnsureSuccess(result, Lang.Instance.Adb_ErrListDevices);
         return ParseDevices(result.StandardOutput);
     }
 
@@ -92,7 +93,7 @@ public sealed class AdbClient : IDisposable
     private async Task<IReadOnlyList<string>> ReadUnixSocketNamesAsync(string deviceSerial, CancellationToken ct)
     {
         CommandResult result = await RunAdbAsync($"-s {Quote(deviceSerial)} shell cat /proc/net/unix", ct);
-        EnsureSuccess(result, "读取设备 /proc/net/unix 失败");
+        EnsureSuccess(result, Lang.Instance.Adb_ErrReadUnixSockets);
 
         return result.StandardOutput
             .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
@@ -110,21 +111,26 @@ public sealed class AdbClient : IDisposable
     public async Task<string> CollectDiagnosticsAsync(string deviceSerial, CancellationToken ct = default)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("===== 库街区 Token/Did 抓取诊断 =====");
-        sb.AppendLine($"时间：{DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-        sb.AppendLine($"adb：{AdbPath}");
-        sb.AppendLine($"设备：{deviceSerial}");
-        sb.AppendLine($"型号：{await TryShellAsync(deviceSerial, "getprop ro.product.model", ct)}");
-        sb.AppendLine($"系统：Android {await TryShellAsync(deviceSerial, "getprop ro.build.version.release", ct)}（SDK {await TryShellAsync(deviceSerial, "getprop ro.build.version.sdk", ct)}）");
-        sb.AppendLine($"ro.debuggable：{await TryShellAsync(deviceSerial, "getprop ro.debuggable", ct)}");
+        sb.AppendLine(Lang.Instance.Adb_DiagTitle);
+        sb.AppendLine(string.Format(Lang.Instance.Adb_DiagTime, DateTime.Now));
+        sb.AppendLine(string.Format(Lang.Instance.Adb_DiagAdbPath, AdbPath));
+        sb.AppendLine(string.Format(Lang.Instance.Adb_DiagDevice, deviceSerial));
+
+        string model = await TryShellAsync(deviceSerial, "getprop ro.product.model", ct);
+        sb.AppendLine(string.Format(Lang.Instance.Adb_DiagModel, model));
+        string release = await TryShellAsync(deviceSerial, "getprop ro.build.version.release", ct);
+        string sdk = await TryShellAsync(deviceSerial, "getprop ro.build.version.sdk", ct);
+        sb.AppendLine(string.Format(Lang.Instance.Adb_DiagSystem, release, sdk));
+        string debuggable = await TryShellAsync(deviceSerial, "getprop ro.debuggable", ct);
+        sb.AppendLine(string.Format(Lang.Instance.Adb_DiagDebuggable, debuggable));
 
         IReadOnlyList<int> pids = await GetProcessIdsAsync(deviceSerial, KuroBbsPackage, ct);
         sb.AppendLine(pids.Count > 0
-            ? $"库街区进程：{string.Join(", ", pids)}（{KuroBbsPackage}）"
-            : $"库街区进程：未找到 {KuroBbsPackage} —— 请先在手机上打开它并进入网页页面");
+            ? string.Format(Lang.Instance.Adb_DiagProcessFound, string.Join(", ", pids), KuroBbsPackage)
+            : string.Format(Lang.Instance.Adb_DiagProcessMissing, KuroBbsPackage));
 
         sb.AppendLine();
-        sb.AppendLine("--- 前台界面 ---");
+        sb.AppendLine(Lang.Instance.Adb_DiagSectionActivity);
         string activity = await TryShellAsync(deviceSerial, "dumpsys activity activities", ct);
         foreach (string line in PickLines(activity, ["mResumedActivity", "topResumedActivity", "ResumedActivity"], 4))
         {
@@ -132,7 +138,7 @@ public sealed class AdbClient : IDisposable
         }
 
         sb.AppendLine();
-        sb.AppendLine("--- WebView 内核 ---");
+        sb.AppendLine(Lang.Instance.Adb_DiagSectionWebView);
         string webViewUpdate = await TryShellAsync(deviceSerial, "dumpsys webviewupdate", ct);
         foreach (string line in PickLines(webViewUpdate, ["Current WebView package", "Selected", "debuggable", "socket", "Multiprocess"], 12))
         {
@@ -151,29 +157,29 @@ public sealed class AdbClient : IDisposable
             related = names
                 .Where(n => RelatedSocketKeywords.Any(k => n.Contains(k, StringComparison.OrdinalIgnoreCase)))
                 .ToArray();
-            sb.AppendLine($"抽象 socket 总数：{names.Count}");
+            sb.AppendLine(string.Format(Lang.Instance.Adb_DiagSocketTotal, names.Count));
         }
         catch (Exception ex)
         {
 
-            sb.AppendLine($"读取失败：{ex.Message}（该状态下 ADB 抓取在本机不可用）");
+            sb.AppendLine(string.Format(Lang.Instance.Adb_DiagReadFailed, ex.Message));
             return sb.ToString();
         }
         sb.AppendLine(devtools.Length > 0
-            ? $"devtools socket：{devtools.Length} 个"
-            : "devtools socket：0 个 —— 该 App 未开启 WebView 远程调试，CDP 抓取不可用");
+            ? string.Format(Lang.Instance.Adb_DiagDevtoolsCount, devtools.Length)
+            : Lang.Instance.Adb_DiagNoDevtools);
         foreach (string name in devtools)
         {
             sb.AppendLine("  " + name);
         }
-        sb.AppendLine($"含 webview/chrom/x5/tbs/xweb 的 socket：{related.Length} 个");
+        sb.AppendLine(string.Format(Lang.Instance.Adb_DiagRelatedCount, related.Length));
         foreach (string name in related.Take(40))
         {
             sb.AppendLine("  " + name);
         }
 
         sb.AppendLine();
-        sb.AppendLine("--- 全部抽象 socket（前 60 个，用于认出未知内核） ---");
+        sb.AppendLine(Lang.Instance.Adb_DiagSectionAllSockets);
         foreach (string name in names.Take(60))
         {
             sb.AppendLine("  " + name);
@@ -213,13 +219,13 @@ public sealed class AdbClient : IDisposable
             string text = result.StandardOutput.Trim();
             if (text.Length == 0)
             {
-                return result.ExitCode == 0 ? "<空>" : $"<执行失败：{result.StandardError.Trim()}>";
+                return result.ExitCode == 0 ? Lang.Instance.Adb_EmptyMarker : string.Format(Lang.Instance.Adb_ExecFailed, result.StandardError.Trim());
             }
             return text;
         }
         catch (Exception ex)
         {
-            return $"<执行失败：{ex.Message}>";
+            return string.Format(Lang.Instance.Adb_ExecFailed, ex.Message);
         }
     }
 
@@ -235,7 +241,7 @@ public sealed class AdbClient : IDisposable
 
     public async Task ForwardAsync(string deviceSerial, int localPort, string socketName, CancellationToken ct = default)
     {
-        await RunAndEnsureAsync($"-s {Quote(deviceSerial)} forward tcp:{localPort} localabstract:{Quote(socketName)}", "adb 端口转发失败", ct);
+        await RunAndEnsureAsync($"-s {Quote(deviceSerial)} forward tcp:{localPort} localabstract:{Quote(socketName)}", Lang.Instance.Adb_ErrForward, ct);
         lock (_forwardGate)
         {
             _forwardedPorts.Add(new ForwardedPort(deviceSerial, localPort));

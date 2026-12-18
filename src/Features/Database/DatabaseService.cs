@@ -198,7 +198,9 @@ internal static class DatabaseService
                   || '-' || (SELECT COUNT(*) FROM {DatabaseSchema.Tables.CombatRecord})
                   || '-' || (SELECT IFNULL(MAX(UpdateTime), 0) FROM {DatabaseSchema.Tables.CombatRecord})
                   || '-' || (SELECT COUNT(*) FROM {DatabaseSchema.Tables.TowerFloorRecord})
-                  || '-' || (SELECT IFNULL(MAX(UpdateTime), 0) FROM {DatabaseSchema.Tables.TowerFloorRecord});
+                  || '-' || (SELECT IFNULL(MAX(UpdateTime), 0) FROM {DatabaseSchema.Tables.TowerFloorRecord})
+                  || '-' || (SELECT COUNT(*) FROM {DatabaseSchema.Tables.PackData})
+                  || '-' || (SELECT IFNULL(MAX(UpdateTime), 0) FROM {DatabaseSchema.Tables.PackData});
                 """);
             return version ?? "";
         }

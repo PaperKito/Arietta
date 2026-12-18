@@ -47,7 +47,7 @@
                                    FontSize="12"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    IsTextScaleFactorEnabled="False"
-                                   Text="{x:Bind lang:Lang.Instance.InstallGameDialog_SpaceRequiredToDownload, Mode=OneWay}"
+                                   Text="{x:Bind lang:Lang.Instance.SpaceCheck_EstimatedDownload, Mode=OneWay}"
                                    TextWrapping="Wrap" />
                         <TextBlock x:Name="Text_Download"
                                    Grid.Column="1"
@@ -56,7 +56,7 @@
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    IsTextScaleFactorEnabled="False" />
                     </Grid>
-                    <Grid>
+                    <Grid x:Name="Grid_ActualRequired">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />

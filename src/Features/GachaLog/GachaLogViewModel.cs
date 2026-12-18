@@ -72,6 +72,25 @@ public partial class GachaLogViewModel : ObservableObject
         {
             LoadPlayerData(null);
         }
+
+        _ = RefreshNamesAsync(force: false);
+    }
+
+    private async Task RefreshNamesAsync(bool force)
+    {
+        string? playerId = SelectedPlayer;
+        try
+        {
+            bool changed = await GachaNameService.RefreshAsync(force).ConfigureAwait(true);
+            if (changed && playerId is not null && SelectedPlayer == playerId)
+            {
+                LoadPlayerData(playerId);
+            }
+        }
+        catch
+        {
+
+        }
     }
 
     private string PickDefaultPlayer()
@@ -142,7 +161,7 @@ public partial class GachaLogViewModel : ObservableObject
                 parameters = fromLog;
             }
             await FetchAndSaveAsync(parameters);
-        }, "更新调频记录失败", Lang.Instance.GachaLogPage_UpdateFailed);
+        }, "更新抽卡记录失败", Lang.Instance.GachaLogPage_UpdateFailed);
     }
 
     [RelayCommand]
@@ -170,24 +189,12 @@ public partial class GachaLogViewModel : ObservableObject
         if (parameters is null || string.IsNullOrEmpty(parameters.RecordId))
         {
 
-            InAppToast.MainWindow?.Success(Lang.Instance.GachaLogPage_Language, Lang.Instance.GachaLogPage_LanguageSaved);
             return;
         }
         await RunBusyAsync(async () =>
         {
 
-            int? renamed = await FetchAndSaveAsync(parameters, toastOnFailure: false);
-            if (renamed is not null)
-            {
-
-                string display = code ?? GachaLanguageSettings.GetDisplayName(GachaLanguageSettings.Effective);
-                InAppToast.MainWindow?.Success(Lang.Instance.GachaLogPage_Language,
-                    string.Format(Lang.Instance.GachaLogPage_LanguageApplied, renamed, display));
-            }
-            else
-            {
-                InAppToast.MainWindow?.Success(Lang.Instance.GachaLogPage_Language, Lang.Instance.GachaLogPage_LanguageSaved);
-            }
+            await FetchAndSaveAsync(parameters, toastOnFailure: false);
         }, "应用抽卡语言失败", Lang.Instance.GachaLogPage_UpdateFailed);
     }
 
@@ -211,7 +218,7 @@ public partial class GachaLogViewModel : ObservableObject
                 return;
             }
             await FetchAndSaveAsync(parameters);
-        }, "导入唤取链接失败", Lang.Instance.GachaLogPage_UpdateFailed);
+        }, "导入记录链接失败", Lang.Instance.GachaLogPage_UpdateFailed);
     }
 
     public async Task ImportFromParamsAsync(GachaParams parameters)
@@ -221,7 +228,7 @@ public partial class GachaLogViewModel : ObservableObject
             return;
         }
         await RunBusyAsync(() => FetchAndSaveAsync(parameters),
-            "导入云游戏唤取链接失败", Lang.Instance.GachaLogPage_UpdateFailed);
+            "导入云游戏记录链接失败", Lang.Instance.GachaLogPage_UpdateFailed);
     }
 
     private async Task<int?> FetchAndSaveAsync(GachaParams parameters, bool toastOnFailure = true)
@@ -268,6 +275,8 @@ public partial class GachaLogViewModel : ObservableObject
         {
             LoadPlayerData(playerId);
         }
+
+        _ = RefreshNamesAsync(force: true);
 
         return renamedCount;
     }
@@ -530,9 +539,13 @@ public partial class PoolViewModel : ObservableObject
     [ObservableProperty]
     public partial bool Is4Selected { get; set; }
 
+    [ObservableProperty]
+    public partial double ColumnWidth { get; set; }
+
 
     public PoolViewModel(PoolStat stat)
     {
+        ColumnWidth = 268;
         Name = GachaPools.GetName(stat.PoolId);
         Total = stat.Total;
         Range = stat.Total > 0 ? $"{FormatTime(stat.StartTime)} - {FormatTime(stat.EndTime)}" : "";

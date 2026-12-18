@@ -11,7 +11,8 @@
     <ScrollViewer HorizontalScrollMode="Disabled"
                   HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="4" MaxWidth="1000" HorizontalAlignment="Left">
+
+        <StackPanel Spacing="4" Padding="0,0,24,24">
 
             <TextBlock Margin="0,0,0,12"
                        FontSize="20"
@@ -40,6 +41,54 @@
             <ComboBoxItem Content="{x:Bind lang:Lang.Instance.Language_PortugueseBrazil, Mode=OneWay}" />
         </ComboBox>
 
+        <StackPanel Margin="0,16,0,12"
+                    Orientation="Horizontal"
+                    Spacing="12">
+            <TextBlock VerticalAlignment="Center"
+                       FontSize="20"
+                       FontWeight="Bold"
+                       Text="{x:Bind lang:Lang.Instance.SettingPage_WindowSize, Mode=OneWay}" />
+            <ComboBox x:Name="ComboBox_WindowSize"
+                      Height="32"
+                      Padding="12,0,0,0"
+                      BorderThickness="0"
+                      CornerRadius="8"
+                      VerticalAlignment="Center"
+                      SelectionChanged="ComboBox_WindowSize_SelectionChanged">
+                <ComboBoxItem>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{x:Bind lang:Lang.Instance.WindowSize_Small, Mode=OneWay}" />
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="12"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                   IsTextScaleFactorEnabled="False"
+                                   Text="{x:Bind SmallSizeText, Mode=OneTime}" />
+                    </StackPanel>
+                </ComboBoxItem>
+                <ComboBoxItem>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{x:Bind lang:Lang.Instance.WindowSize_Medium, Mode=OneWay}" />
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="12"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                   IsTextScaleFactorEnabled="False"
+                                   Text="{x:Bind MediumSizeText, Mode=OneTime}" />
+                    </StackPanel>
+                </ComboBoxItem>
+                <ComboBoxItem>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{x:Bind lang:Lang.Instance.WindowSize_Large, Mode=OneWay}" />
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="12"
+                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                   IsTextScaleFactorEnabled="False"
+                                   Text="{x:Bind LargeSizeText, Mode=OneTime}" />
+                    </StackPanel>
+                </ComboBoxItem>
+            </ComboBox>
+        </StackPanel>
+
+
         <TextBlock Margin="0,16,0,12"
                    FontSize="20"
                    FontWeight="Bold"
@@ -50,62 +99,80 @@
                    FontWeight="Bold"
                    Text="{x:Bind lang:Lang.Instance.SettingPage_CloseWindowOption, Mode=OneWay}" />
 
-        <StackPanel Margin="0,4,0,0"
-                    Orientation="Horizontal"
-                    Spacing="24">
+        <Grid RowSpacing="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
             <RadioButton x:Name="Radio_CloseToTray"
                          Checked="Radio_CloseOption_Checked"
                          Content="{x:Bind lang:Lang.Instance.ExperienceSettingPage_MinimizeToSystemTray, Mode=OneWay}"
                          GroupName="CloseWindowOption" />
             <RadioButton x:Name="Radio_ExitApp"
+                         Grid.Column="4"
                          Checked="Radio_CloseOption_Checked"
                          Content="{x:Bind lang:Lang.Instance.SettingPage_ExitApp, Mode=OneWay}"
                          GroupName="CloseWindowOption" />
-        </StackPanel>
 
-        <TextBlock Margin="0,16,0,4"
-                   FontSize="20"
-                   FontWeight="Bold"
-                   Text="{x:Bind lang:Lang.Instance.SettingPage_AfterLaunchOption, Mode=OneWay}" />
-
-        <StackPanel Margin="0,4,0,0"
-                    Orientation="Horizontal"
-                    Spacing="24">
-            <RadioButton x:Name="Radio_LaunchKeepWindow"
+            <TextBlock Grid.Row="1"
+                       Grid.ColumnSpan="5"
+                       Margin="0,16,0,4"
+                       FontSize="20"
+                       FontWeight="Bold"
+                       Text="{x:Bind lang:Lang.Instance.SettingPage_AfterLaunchOption, Mode=OneWay}" />
+            <RadioButton Grid.Row="2"
+                         x:Name="Radio_LaunchKeepWindow"
                          Checked="Radio_LaunchOption_Checked"
                          Content="{x:Bind lang:Lang.Instance.SettingPage_KeepWindow, Mode=OneWay}"
                          GroupName="AfterLaunchOption" />
-            <RadioButton x:Name="Radio_LaunchToTray"
+            <RadioButton Grid.Row="2"
+                         Grid.Column="4"
+                         x:Name="Radio_LaunchToTray"
                          Checked="Radio_LaunchOption_Checked"
                          Content="{x:Bind lang:Lang.Instance.ExperienceSettingPage_MinimizeToSystemTray, Mode=OneWay}"
                          GroupName="AfterLaunchOption" />
-        </StackPanel>
 
-        <TextBlock Margin="0,16,0,4"
-                   FontSize="20"
-                   FontWeight="Bold"
-                   Text="{x:Bind lang:Lang.Instance.SettingPage_AfterGameExitOption, Mode=OneWay}" />
-
-        <StackPanel Margin="0,4,0,0"
-                    Orientation="Horizontal"
-                    Spacing="24">
-            <RadioButton x:Name="Radio_ExitRestoreWindow"
+            <TextBlock Grid.Row="3"
+                       Grid.ColumnSpan="5"
+                       Margin="0,16,0,4"
+                       FontSize="20"
+                       FontWeight="Bold"
+                       Text="{x:Bind lang:Lang.Instance.SettingPage_AfterGameExitOption, Mode=OneWay}" />
+            <RadioButton Grid.Row="4"
+                         x:Name="Radio_ExitRestoreWindow"
                          Checked="Radio_ExitOption_Checked"
                          Content="{x:Bind lang:Lang.Instance.SettingPage_RestoreMainWindow, Mode=OneWay}"
                          GroupName="AfterGameExitOption" />
-            <RadioButton x:Name="Radio_ExitKeepHidden"
+            <RadioButton Grid.Row="4"
+                         Grid.Column="2"
+                         x:Name="Radio_ExitKeepHidden"
                          Checked="Radio_ExitOption_Checked"
                          Content="{x:Bind lang:Lang.Instance.SettingPage_KeepHidden, Mode=OneWay}"
                          GroupName="AfterGameExitOption" />
-            <RadioButton x:Name="Radio_ExitCloseLauncher"
+            <RadioButton Grid.Row="4"
+                         Grid.Column="4"
+                         x:Name="Radio_ExitCloseLauncher"
                          Checked="Radio_ExitOption_Checked"
                          Content="{x:Bind lang:Lang.Instance.SettingPage_CloseLauncher, Mode=OneWay}"
                          GroupName="AfterGameExitOption" />
-        </StackPanel>
+        </Grid>
 
         <MenuFlyoutSeparator Margin="0,20,0,0" />
 
         <TextBlock Margin="0,20,0,0"
+                   MaxWidth="680"
+                   HorizontalAlignment="Left"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                    IsTextScaleFactorEnabled="False"
                    Text="{x:Bind lang:Lang.Instance.SettingPage_SuggestSystemFeatures, Mode=OneWay}"

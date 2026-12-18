@@ -55,15 +55,18 @@
                         CornerRadius="20,0,0,20"
                         IsEnabled="{x:Bind CanSwitchAccount, Mode=OneWay}"
                         Content="{x:Bind lang:Lang.Instance.AccountSwitcher_SwitchAccount, Mode=OneWay}" />
-                <Button Height="40"
+                <Button x:Name="Button_Edit"
+                        Height="40"
                         Width="40"
                         BorderThickness="0"
+                        Click="Button_Edit_Click"
                         CornerRadius="0,20,20,0"
                         FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                        IsEnabled="{x:Bind SelectAccount, Converter={StaticResource ObjectToBoolConverter}}">
+                        IsEnabled="{x:Bind SelectAccount, Converter={StaticResource ObjectToBoolConverter}}"
+                        ToolTipService.ToolTip="{x:Bind EditToolTip, Mode=OneWay}">
                     <FontIcon FontSize="14" Glyph="&#xE70F;" />
                     <Button.Flyout>
-                        <Flyout>
+                        <Flyout x:Name="Flyout_AccountInfo">
                             <StackPanel MinWidth="240"
                                         MaxWidth="300"
                                         Spacing="4">

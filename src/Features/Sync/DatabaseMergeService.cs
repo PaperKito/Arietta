@@ -38,6 +38,8 @@ internal static class DatabaseMergeService
                 MergeCombatRecord(connection, transaction);
                 MergeTowerFloorRecord(connection, transaction);
 
+                MergePackData(connection, transaction);
+
                 MergeSetting(connection, transaction, preference);
 
                 transaction.Commit();
@@ -139,6 +141,24 @@ internal static class DatabaseMergeService
             """, transaction: transaction);
     }
 
+    private static void MergePackData(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        string table = DatabaseSchema.Tables.PackData;
+        if (!RemoteTableExists(connection, table))
+        {
+            return;
+        }
+        connection.Execute($"""
+            INSERT INTO main.{table} (PackId, Name, Content, UpdateTime)
+            SELECT PackId, Name, Content, UpdateTime FROM remote.{table}
+            WHERE true
+            ON CONFLICT (PackId, Name) DO UPDATE SET
+                Content = excluded.Content,
+                UpdateTime = excluded.UpdateTime
+            WHERE excluded.UpdateTime > main.{table}.UpdateTime;
+            """, transaction: transaction);
+    }
+
 
     private static int MergeSetting(SqliteConnection connection, SqliteTransaction transaction, SyncPreference preference)
     {
@@ -147,22 +167,26 @@ internal static class DatabaseMergeService
             return 0;
         }
 
-        int inserted = connection.Execute("""
+        const string NotPlayTimeTotal = @"r.Key NOT LIKE 'playtime\_total\_%' ESCAPE '\'";
+
+        int inserted = connection.Execute($"""
             INSERT OR IGNORE INTO main.Setting (Key, Value, UpdateTime)
-            SELECT r.Key, r.Value, r.UpdateTime FROM remote.Setting r;
+            SELECT r.Key, r.Value, r.UpdateTime FROM remote.Setting r
+            WHERE {NotPlayTimeTotal};
             """, transaction: transaction);
 
         int updated = 0;
         if (preference == SyncPreference.RemoteFirst)
         {
-            updated = connection.Execute("""
+            updated = connection.Execute($"""
                 UPDATE main.Setting
                 SET Value = (SELECT r.Value FROM remote.Setting r WHERE r.Key = main.Setting.Key),
                     UpdateTime = (SELECT r.UpdateTime FROM remote.Setting r WHERE r.Key = main.Setting.Key)
                 WHERE EXISTS (
                     SELECT 1 FROM remote.Setting r
                     WHERE r.Key = main.Setting.Key AND r.Value IS NOT main.Setting.Value
-                );
+                )
+                AND main.Setting.Key NOT LIKE 'playtime\_total\_%' ESCAPE '\';
                 """, transaction: transaction);
         }
 
@@ -190,6 +214,7 @@ internal static class DatabaseMergeService
                      DatabaseSchema.Tables.ResourceRecord,
                      DatabaseSchema.Tables.CombatRecord,
                      DatabaseSchema.Tables.TowerFloorRecord,
+                     DatabaseSchema.Tables.PackData,
                  })
         {
             try

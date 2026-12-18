@@ -13,12 +13,14 @@ public static class GamePackLauncher
 
     public const string Verb = "launchpack";
 
-    public static string? Launch(GamePack pack)
+    public readonly record struct LaunchResult(string? Error, int AnchorPid, int GamePid);
+
+    public static LaunchResult Launch(GamePack pack)
     {
         string? exe = pack.ExePath;
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
         {
-            return "game exe not set";
+            return new("game exe not set", 0, 0);
         }
 
         bool needsDecoy = !string.IsNullOrWhiteSpace(pack.Launch.DecoyParent);
@@ -40,8 +42,8 @@ public static class GamePackLauncher
                 args.Add("--cwd");
                 args.Add(Path.GetDirectoryName(exe)!);
 
-                SpawnSelf(args, elevate: pack.Launch.RequireAdmin || !DecoyParentLauncher.IsElevated);
-                return null;
+                Process? helper = SpawnSelf(args, elevate: pack.Launch.RequireAdmin || !DecoyParentLauncher.IsElevated);
+                return new(null, helper?.Id ?? 0, 0);
             }
 
             var psi = new ProcessStartInfo(exe)
@@ -53,18 +55,19 @@ public static class GamePackLauncher
             {
                 psi.Arguments = pack.Launch.Args!;
             }
-            Process.Start(psi);
-            return null;
+
+            Process? game = Process.Start(psi);
+            return new(null, game?.Id ?? 0, game?.Id ?? 0);
         }
         catch (Exception ex)
         {
             AppConfig.GetLogger("GamePack").LogError(ex, "Failed to launch pack {Id}", pack.Id);
-            return ex.Message;
+            return new(ex.Message, 0, 0);
         }
     }
 
 
-    private static void SpawnSelf(List<string> args, bool elevate)
+    private static Process? SpawnSelf(List<string> args, bool elevate)
     {
         var psi = new ProcessStartInfo(Environment.ProcessPath ?? "Arietta.exe")
         {
@@ -78,7 +81,7 @@ public static class GamePackLauncher
         {
             psi.ArgumentList.Add(arg);
         }
-        Process.Start(psi);
+        return Process.Start(psi);
     }
 
     public static int RunVerb(string[] args)

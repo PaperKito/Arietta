@@ -31,6 +31,8 @@ public sealed class GameUpdateSession
 
     public GameBiz Biz { get; private set; }
 
+    public string? EntryKey { get; private set; }
+
     public GameUpdateService.UpdateKind Kind { get; private set; }
 
     public string? TargetVersion { get; private set; }
@@ -54,6 +56,8 @@ public sealed class GameUpdateSession
     public GameDownloadProgress? LastProgress { get; private set; }
 
     public bool IsActiveFor(GameBiz biz) => IsBusy && Biz == biz;
+
+    public bool IsActiveFor(string entryKey) => IsBusy && EntryKey == entryKey;
 
     public bool Start(GameBiz biz, GameUpdateService.GameUpdateState state)
     {
@@ -117,8 +121,20 @@ public sealed class GameUpdateSession
         return true;
     }
 
+    public bool StartPack(string entryKey, GameBiz biz, GameUpdateService.UpdateKind kind, string? targetVersion,
+        long totalBytes, long initialBytes, Func<IProgress<GameDownloadProgress>, CancellationToken, Task> work,
+        string? errorTitle = null)
+    {
+        if (!Begin(biz, kind, targetVersion, totalBytes, initialBytes: initialBytes, entryKey: entryKey))
+        {
+            return false;
+        }
+        _ = RunCoreAsync(biz, work, errorTitle);
+        return true;
+    }
+
     private bool Begin(GameBiz biz, GameUpdateService.UpdateKind kind, string? targetVersion, long totalBytes,
-        string? installDir = null, string? tierName = null, long initialBytes = 0)
+        string? installDir = null, string? tierName = null, long initialBytes = 0, string? entryKey = null)
     {
         lock (_gate)
         {
@@ -130,6 +146,7 @@ public sealed class GameUpdateSession
             _cts = new CancellationTokenSource();
         }
         Biz = biz;
+        EntryKey = entryKey;
         Kind = kind;
         IsRepair = false;
         InstallDir = installDir;
@@ -293,8 +310,14 @@ public sealed class GameUpdateSession
         else if (p.Phase == DownloadPhase.Verifying)
         {
             IsApplying = false;
-            ProgressValue = fileRatio * 1000;
-            ProgressText = WithPercent(string.Format(Lang.Instance.GameUpdate_Verifying, p.CompletedFiles, p.TotalFiles), fileRatio);
+
+            double verifyRatio = p.TotalFiles > 0
+                ? fileRatio
+                : (p.TotalBytes > 0 ? Math.Clamp((double)p.ReceivedBytes / p.TotalBytes, 0, 1) : 0);
+            ProgressValue = verifyRatio * 1000;
+            ProgressText = p.TotalFiles > 0
+                ? WithPercent(string.Format(Lang.Instance.GameUpdate_Verifying, p.CompletedFiles, p.TotalFiles), verifyRatio)
+                : WithPercent(Lang.Instance.DownloadGamePage_Verifying, verifyRatio);
         }
         else
         {

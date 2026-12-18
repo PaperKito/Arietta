@@ -109,7 +109,9 @@
                      Title="{x:Bind lang:Lang.Instance.RolePage_NoAccount, Mode=OneWay}"
                      Message="{x:Bind lang:Lang.Instance.RolePage_NoAccountDesc, Mode=OneWay}" />
 
-            <ScrollViewer Grid.Column="1" Padding="0,0,16,16">
+            <ScrollViewer Grid.Column="1"
+                          Padding="0,0,16,16"
+                          Style="{StaticResource PageContentScrollViewerStyle}">
                 <StackPanel x:Name="StackPanel_Content" Spacing="16" />
             </ScrollViewer>
         </Grid>

@@ -121,6 +121,10 @@ public sealed partial class RolePage : PageBase
                 Grid_Detail.UpdateLayout();
                 ApplyPortraitStretch();
             }
+            else if (result.IsTokenExpired)
+            {
+                KuroBbsUi.ShowTokenExpiredToast();
+            }
             else
             {
                 KuroBbsUi.HandleException(new InvalidOperationException(result.Msg ?? Lang.Instance.Common_UnknownError), Lang.Instance.RolePage_LoadFailed);
@@ -234,9 +238,15 @@ public sealed partial class RolePage : PageBase
         }
     }
 
-    private const double DetailImageMaxWidth = 352;
+    private const double DetailImageMinWidth = 352;
+
+    private const double DetailImageMaxWidth = 420;
+
+    private const double DetailImageWidthRatio = 0.42;
 
     private double _portraitWidth;
+
+    private int _portraitPixelWidth;
 
     private const int SkillsPerRow = 8;
 
@@ -253,6 +263,7 @@ public sealed partial class RolePage : PageBase
         Image_DetailRole.Height = 0;
         Image_DetailRole.Margin = new Thickness(0);
         _portraitWidth = 0;
+        _portraitPixelWidth = 0;
         if (string.IsNullOrWhiteSpace(url))
         {
             return;
@@ -416,11 +427,33 @@ public sealed partial class RolePage : PageBase
         {
             return;
         }
+        _portraitPixelWidth = pixelWidth;
+        UpdatePortraitWidth();
+    }
 
-        double scale = Math.Min(DetailImageMaxWidth / pixelWidth, 1.0);
-        _portraitWidth = Math.Round(pixelWidth * scale);
+    private void UpdatePortraitWidth()
+    {
+        if (_portraitPixelWidth <= 0)
+        {
+            return;
+        }
+        double scale = Math.Min(GetPortraitBoxWidth() / _portraitPixelWidth, 1.0);
+        _portraitWidth = Math.Round(_portraitPixelWidth * scale);
         ApplyPortraitStretch();
     }
+
+    private double GetPortraitBoxWidth()
+    {
+        double content = Border_DetailCard.ActualWidth - 32;
+        if (content <= 0)
+        {
+            return DetailImageMinWidth;
+        }
+        return Math.Clamp(content * DetailImageWidthRatio, DetailImageMinWidth, DetailImageMaxWidth);
+    }
+
+
+    private void Border_DetailCard_SizeChanged(object sender, SizeChangedEventArgs e) => UpdatePortraitWidth();
 
     private void ApplyPortraitStretch()
     {

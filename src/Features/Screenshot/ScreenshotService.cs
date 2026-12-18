@@ -57,17 +57,41 @@ public static class ScreenshotService
 
     private static readonly string[] FolderNames = ["Screenshots", "Screenshot", "ScreenShot"];
 
-    public static string GetConfigKey(GameBiz biz) => $"ScreenshotFolder_{biz}";
+    public static string GetConfigKey(GameRegistry.GameEntry entry) => $"ScreenshotFolder_{entry.Key}";
 
-    public static List<string> GetFolders(GameBiz biz)
+    public static List<string> GetFolders(GameRegistry.GameEntry? entry)
     {
         var folders = new List<string>();
-        AddIfExists(folders, GetConfiguredFolder(biz));
+        if (entry is null)
+        {
+            return folders;
+        }
+        AddIfExists(folders, GetConfiguredFolder(entry));
+
+        if (entry.IsExternal)
+        {
+            string pictures = string.Empty;
+            try
+            {
+                pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+            }
+            catch { }
+            foreach (string name in entry.Pack?.Capabilities.Screenshots ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    continue;
+                }
+                AddIfExists(folders, Path.IsPathRooted(name) ? name
+                    : string.IsNullOrEmpty(pictures) ? null : Path.Combine(pictures, name));
+            }
+            return folders;
+        }
 
         string? exe = null;
         try
         {
-            exe = GameRegistry.GetConfiguredExePath(biz);
+            exe = GameRegistry.GetConfiguredExePath(entry);
         }
         catch { }
         if (!string.IsNullOrWhiteSpace(exe))
@@ -95,11 +119,11 @@ public static class ScreenshotService
     }
 
 
-    public static string? GetConfiguredFolder(GameBiz biz)
+    public static string? GetConfiguredFolder(GameRegistry.GameEntry entry)
     {
         try
         {
-            return AppConfig.GetConfig(GetConfigKey(biz));
+            return AppConfig.GetConfig(GetConfigKey(entry));
         }
         catch
         {

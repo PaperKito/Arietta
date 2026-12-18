@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Arietta.Core;
+using Arietta.Features.GamePacks;
 using Arietta.Helpers;
 
 namespace Arietta.Features.GameLauncher;
@@ -54,6 +55,7 @@ public static class GameNoticeService
     [
         "https://prod-alicdn-gamestarter.kurogame.com",
         "https://prod-volcdn-gamestarter.kurogame.net",
+        "https://prod-tencentcdn-gamestarter.kurogame.net",
     ];
 
     private static readonly string[] OnlyZhHans = ["zh-Hans"];
@@ -77,21 +79,22 @@ public static class GameNoticeService
             GlobalLanguages,
             new(GlobalBases, "50004_obOHXFrFanqsaIEOmuKroCcbZkQRBC7c", "G153", null, NoticePathKind.Legacy, true,
                 GlobalLanguages)),
+
         [GameBiz.PunishingGrayRaven] = new(CnBases,
-            "10012_RnIUKs3r59Csliu3N0rl5uRWWBOFDaJL", "G148", null, NoticePathKind.Legacy, true,
+            "10003_oLNgHF1CESo51DGHN2odtp40e3oI1HfZ", "G148", "official", NoticePathKind.AppWithServer, true,
             OnlyZhHans),
 
         [GameBiz.PunishingGrayRavenGlobal] = new(OverseasPgrBases,
-            "50015_LWdk9D2Ep9mpJmqBZZkcPBU2YNraEWBQ", "G143", null, NoticePathKind.Legacy, true,
+            "50004_P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "G143", "en", NoticePathKind.AppWithServer, true,
             ["en"]),
         [GameBiz.PunishingGrayRavenJapan] = new(OverseasPgrBases,
-            "50007_NxWGZ0d254oWqZKuuL6szOK7WRLPt668", "G282", null, NoticePathKind.Legacy, true,
+            "50004_P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "G282", "jp", NoticePathKind.AppWithServer, true,
             ["ja"]),
         [GameBiz.PunishingGrayRavenKorea] = new(OverseasPgrBases,
-            "50011_XefwDdpgPxxLABoTOD0yuqTFBC3koJZ0", "G286", null, NoticePathKind.Legacy, true,
+            "50004_P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "G286", "kr", NoticePathKind.AppWithServer, true,
             ["ko"]),
         [GameBiz.PunishingGrayRavenTaiwan] = new(OverseasPgrBases,
-            "50016_i2n5NLmdCAmOGP3J1tJOlWKNSMQuyWL7", "G279", null, NoticePathKind.Legacy, true,
+            "50004_P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "G279", "tw", NoticePathKind.AppWithServer, true,
             ["zh-Hant"]),
     };
 
@@ -110,6 +113,109 @@ public static class GameNoticeService
     public static void InvalidateCache()
     {
         _cache.Clear();
+        _packCache.Clear();
+    }
+
+    private static readonly Dictionary<string, (List<GameBannerItem> Banners, List<GamePostGroup> Groups, DateTimeOffset Time)> _packCache = new();
+
+    public static async Task<(List<GameBannerItem> Banners, List<GamePostGroup> Groups)?> GetPackAsync(GamePack pack)
+    {
+        LastFailure = NoticeFailureKind.None;
+
+        if (!GamePackService.CanProvide(pack, "notice"))
+        {
+            LastFailure = NoticeFailureKind.NotSupported;
+            return null;
+        }
+
+        string lang = AnnouncementLanguageSettings.Selected;
+        string server = pack.ServerId;
+        string cacheKey = $"{pack.Id}|{lang}|{server}";
+
+        if (_packCache.TryGetValue(cacheKey, out var cached)
+            && DateTimeOffset.Now - cached.Time < CacheLifetime)
+        {
+            return (cached.Banners, cached.Groups);
+        }
+
+        if (!System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable())
+        {
+            LastFailure = NoticeFailureKind.Offline;
+            return _packCache.TryGetValue(cacheKey, out var offline) ? (offline.Banners, offline.Groups) : null;
+        }
+
+        try
+        {
+            JsonElement result = await GamePackService.RunProviderAsync(
+                pack, "notice", new { lang, server }, 20);
+
+            var banners = new List<GameBannerItem>();
+            if (result.TryGetProperty("banners", out JsonElement bannersEl))
+            {
+                foreach (JsonElement b in bannersEl.EnumerateArray())
+                {
+                    Uri? image = ParseUri(b.TryGetProperty("url", out JsonElement url) ? url.GetString() : null);
+                    if (image is null)
+                    {
+                        continue;
+                    }
+                    banners.Add(new GameBannerItem
+                    {
+                        Image = image,
+                        Link = b.TryGetProperty("jump_url", out JsonElement jump) ? jump.GetString() : null,
+                    });
+                }
+            }
+
+            var groups = new List<GamePostGroup>();
+            if (result.TryGetProperty("groups", out JsonElement groupsEl))
+            {
+                foreach (JsonElement g in groupsEl.EnumerateArray())
+                {
+                    var list = new List<GamePost>();
+                    if (g.TryGetProperty("items", out JsonElement items))
+                    {
+                        foreach (JsonElement item in items.EnumerateArray())
+                        {
+                            list.Add(new GamePost
+                            {
+                                Title = item.TryGetProperty("title", out JsonElement title) ? title.GetString() ?? "" : "",
+                                Date = item.TryGetProperty("date", out JsonElement date) ? date.GetString() ?? "" : "",
+                                Link = item.TryGetProperty("link", out JsonElement link) ? link.GetString() : null,
+                            });
+                        }
+                    }
+                    if (list.Count > 0)
+                    {
+                        groups.Add(new GamePostGroup
+                        {
+                            Header = g.TryGetProperty("header", out JsonElement header) ? header.GetString() ?? "" : "",
+                            List = list,
+                        });
+                    }
+                }
+            }
+
+            if (banners.Count == 0 && groups.Count == 0)
+            {
+                return null;
+            }
+
+            _packCache[cacheKey] = (banners, groups, DateTimeOffset.Now);
+            return (banners, groups);
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("未知方法"))
+        {
+
+            LastFailure = NoticeFailureKind.NotSupported;
+            return null;
+        }
+        catch (Exception ex)
+        {
+            LastFailure = NoticeFailureKind.Error;
+            _logger.LogWarning("Pack announcement failed: {Pack} {Error}", pack.Id, ex.Message);
+            return _packCache.TryGetValue(cacheKey, out var old) ? (old.Banners, old.Groups) : null;
+        }
     }
 
     public static NoticeFailureKind LastFailure { get; private set; }

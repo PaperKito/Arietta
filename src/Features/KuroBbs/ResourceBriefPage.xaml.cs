@@ -261,9 +261,6 @@ public sealed partial class ResourceBriefPage : PageBase
 
     private async Task<List<(string Label, KuroBriefingRecord? Record)>> GetMonthWeeksAsync(int monthIndex)
     {
-        var monthStart = new DateTime(monthIndex / 100, monthIndex % 100, 1);
-        var monthEnd = monthStart.AddMonths(1).AddDays(-1);
-
         var account = KuroBbsAccountStore.Load();
         var local = account is null ? [] : ResourceRecordStore.ListBriefing(account.RoleId, "week");
         var rows = new List<(int Index, string Label, KuroBriefingRecord? Record)>();
@@ -271,7 +268,7 @@ public sealed partial class ResourceBriefPage : PageBase
         foreach (var row in local)
         {
             if (seen.Add(row.PeriodIndex) && ParseWeekSpan(row.PeriodIndex, row.Title) is { } span
-                && span.Start <= monthEnd && span.End >= monthStart)
+                && WeekOwnerMonth(span) == monthIndex)
             {
                 rows.Add((row.PeriodIndex, row.Title ?? "", row.Record));
             }
@@ -279,7 +276,7 @@ public sealed partial class ResourceBriefPage : PageBase
         foreach (var week in _briefing?.Weeks ?? [])
         {
             if (!seen.Add(week.Index) || ParseWeekSpan(week.Index, week.Title) is not { } span
-                || span.Start > monthEnd || span.End < monthStart)
+                || WeekOwnerMonth(span) != monthIndex)
             {
                 continue;
             }
@@ -335,6 +332,19 @@ public sealed partial class ResourceBriefPage : PageBase
         {
             return null;
         }
+    }
+
+    private static int WeekOwnerMonth((DateTime Start, DateTime End) span)
+    {
+        if (span.Start.Year == span.End.Year && span.Start.Month == span.End.Month)
+        {
+            return span.Start.Year * 100 + span.Start.Month;
+        }
+        int startDays = DateTime.DaysInMonth(span.Start.Year, span.Start.Month) - span.Start.Day + 1;
+        int endDays = span.End.Day;
+        return startDays > endDays
+            ? span.Start.Year * 100 + span.Start.Month
+            : span.End.Year * 100 + span.End.Month;
     }
 
     private void RenderWeekRows(List<(string Label, KuroBriefingRecord? Record)> rows)

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -14,15 +15,17 @@ namespace Arietta.Features.KuroBbs;
 public static class KuroBbsAutoSignService
 {
 
-    private const string KeySwitchCommunity = "KuroBbs_AutoSign_Community";
-    private const string KeySwitchWuwa = "KuroBbs_AutoSign_Wuwa";
-    private const string KeySwitchPgr = "KuroBbs_AutoSign_Pgr";
+    public const string KeySwitchCommunity = "KuroBbs_AutoSign_Community";
+    public const string KeySwitchWuwa = "KuroBbs_AutoSign_Wuwa";
+    public const string KeySwitchPgr = "KuroBbs_AutoSign_Pgr";
 
     private const string PrefixDone = "KuroBbs_AutoSign_LastRun_";
-    private const string ItemCommunity = "Community";
-    private const string ItemWuwa = "Wuwa";
-    private const string ItemPgr = "Pgr";
+    public const string ItemCommunity = "Community";
+    public const string ItemWuwa = "Wuwa";
+    public const string ItemPgr = "Pgr";
     private const string ItemResource = "Resource";
+
+    private const string KeyFails = "KuroBbs_AutoSign_Fails";
 
     private static readonly Microsoft.Extensions.Logging.ILogger Log = AppConfig.GetLogger("KuroBbsAutoSignService");
 
@@ -56,7 +59,7 @@ public static class KuroBbsAutoSignService
         return index >= 0 ? $"#{index + 1}" : "?";
     }
 
-    private sealed record SignResult(string Name, bool Ok, string Detail);
+    private sealed record SignResult(string Name, bool Ok, string Detail, string AccountKey);
 
 
     private static void Collect(List<SignResult> results, SignResult? result)
@@ -64,6 +67,43 @@ public static class KuroBbsAutoSignService
         if (result is not null)
         {
             results.Add(result);
+        }
+    }
+
+    private sealed record FailEntry(string K, string D, string M);
+
+    private static void SaveFailures(List<SignResult> results)
+    {
+        try
+        {
+            var map = new Dictionary<string, FailEntry>();
+            string? old = AppConfig.GetConfig(KeyFails);
+            if (!string.IsNullOrEmpty(old))
+            {
+                foreach (var entry in JsonSerializer.Deserialize<List<FailEntry>>(old) ?? [])
+                {
+                    map[entry.K] = entry;
+                }
+            }
+            foreach (var group in results.GroupBy(r => r.AccountKey))
+            {
+                var failed = group.Where(r => !r.Ok).ToList();
+                if (failed.Count > 0)
+                {
+                    map[group.Key] = new FailEntry(group.Key,
+                        DateTime.Now.ToString("yyyy-MM-dd"),
+                        string.Join("；", failed.Select(r => r.Detail)));
+                }
+                else
+                {
+                    map.Remove(group.Key);
+                }
+            }
+            AppConfig.SetConfig(KeyFails, JsonSerializer.Serialize(map.Values.ToList()));
+        }
+        catch (Exception ex)
+        {
+            Log.LogWarning(ex, "Auto check-in: save failure details failed (display-only data, ignored)");
         }
     }
 
@@ -151,6 +191,7 @@ public static class KuroBbsAutoSignService
             {
                 InAppToast.MainWindow?.Success(Lang.Instance.KuroBbs_AutoSignDoneToast);
             }
+            SaveFailures(results);
             KuroBbsEvents.RaiseAccountChanged();
         }
         catch (Exception ex)
@@ -182,13 +223,23 @@ public static class KuroBbsAutoSignService
             }
             Log.LogInformation("Auto check-in · {Account} KuroBBS community: code={Code} success={Ok} msg={Msg}",
                 AccountLabel(account, -1), result.Code, ok, result.Msg);
-            return new SignResult(name, ok, SignMessage(result.Msg, ok));
+            return new SignResult(name, ok, SignMessage(result.Msg, ok), AccountKey(account));
         }
         catch (Exception ex)
         {
             Log.LogWarning(ex, "Auto check-in · {Account} KuroBBS community: request exception, not marked \"done today\"", AccountLabel(account, -1));
-            return new SignResult(name, false, Lang.Instance.KuroBbs_SignFail);
+            return new SignResult(name, false, Lang.Instance.KuroBbs_SignFail, AccountKey(account));
         }
+    }
+
+    public static async Task<(bool Ok, string Detail)> RunCommunitySignInNowAsync(KuroBbsAccount account)
+    {
+        if (DoneToday(account, ItemCommunity))
+        {
+            return (true, "");
+        }
+        var result = await RunCommunitySignInAsync(account, "");
+        return result is null ? (true, "") : (result.Ok, result.Detail);
     }
 
     private static async Task<SignResult?> RunWuwaSignInAsync(KuroBbsAccount account, string prefix)
@@ -213,12 +264,12 @@ public static class KuroBbsAutoSignService
             }
             Log.LogInformation("Auto check-in · {Account} Wuthering Waves: code={Code} success={Ok} msg={Msg}",
                 AccountLabel(account, -1), result.Code, result.IsSuccess, result.Msg);
-            return new SignResult(name, result.IsSuccess, SignMessage(result.Msg, result.IsSuccess));
+            return new SignResult(name, result.IsSuccess, SignMessage(result.Msg, result.IsSuccess), AccountKey(account));
         }
         catch (Exception ex)
         {
             Log.LogWarning(ex, "Auto check-in · {Account} Wuthering Waves: request exception, not marked \"done today\"", AccountLabel(account, -1));
-            return new SignResult(name, false, Lang.Instance.KuroBbs_SignFail);
+            return new SignResult(name, false, Lang.Instance.KuroBbs_SignFail, AccountKey(account));
         }
     }
 
@@ -254,12 +305,12 @@ public static class KuroBbsAutoSignService
             }
             Log.LogInformation("Auto check-in · {Account} PGR: code={Code} success={Ok} msg={Msg}",
                 label, result.Code, result.IsSuccess, result.Msg);
-            return new SignResult(name, result.IsSuccess, SignMessage(result.Msg, result.IsSuccess));
+            return new SignResult(name, result.IsSuccess, SignMessage(result.Msg, result.IsSuccess), AccountKey(account));
         }
         catch (Exception ex)
         {
             Log.LogWarning(ex, "Auto check-in · {Account} PGR: request exception, not marked \"done today\"", label);
-            return new SignResult(name, false, Lang.Instance.KuroBbs_SignFail);
+            return new SignResult(name, false, Lang.Instance.KuroBbs_SignFail, AccountKey(account));
         }
     }
 
@@ -317,6 +368,33 @@ public static class KuroBbsAutoSignService
             }
         }
         catch { }
+    }
+
+    public static bool CommunityEnabled => SwitchOn(KeySwitchCommunity);
+    public static bool WuwaEnabled => SwitchOn(KeySwitchWuwa);
+    public static bool PgrEnabled => SwitchOn(KeySwitchPgr);
+
+    public static bool IsDoneToday(KuroBbsAccount account, string item) => DoneToday(account, item);
+
+    public sealed record SignFailInfo(string Date, string Detail);
+
+    public static SignFailInfo? GetLastFail(KuroBbsAccount account)
+    {
+        try
+        {
+            string? json = AppConfig.GetConfig(KeyFails);
+            if (string.IsNullOrEmpty(json))
+            {
+                return null;
+            }
+            var hit = (JsonSerializer.Deserialize<List<FailEntry>>(json) ?? [])
+                .FirstOrDefault(e => e.K == AccountKey(account));
+            return hit is null ? null : new SignFailInfo(hit.D, hit.M);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
 }

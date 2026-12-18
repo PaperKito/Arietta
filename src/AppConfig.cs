@@ -118,6 +118,29 @@ public static partial class AppConfig
         SaveConfig();
     }
 
+    public static void RemoveConfigsByPrefix(string prefix)
+    {
+        if (string.IsNullOrEmpty(prefix))
+        {
+            return;
+        }
+        if (_configCache.Count == 0)
+        {
+            LoadConfig();
+        }
+        bool removed = false;
+        foreach (string key in _configCache.Keys
+                     .Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                     .ToList())
+        {
+            removed |= _configCache.TryRemove(key, out _);
+        }
+        if (removed)
+        {
+            SaveConfig();
+        }
+    }
+
 
     private static void LoadConfig()
     {

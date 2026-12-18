@@ -19,7 +19,7 @@ public sealed partial class PlayTimeButton : UserControl
         this.InitializeComponent();
     }
 
-    public GameBiz CurrentGameBiz { get; set; }
+    public string CurrentGameKey { get; set; } = string.Empty;
 
     public TimeSpan PlayTimeTotal { get; set => SetProperty(ref field, value); }
 
@@ -34,7 +34,10 @@ public sealed partial class PlayTimeButton : UserControl
     {
         try
         {
-            PlayTimeTotal = DatabaseService.GetValue<TimeSpan>($"playtime_total_{CurrentGameBiz}", out _);
+
+            PlayTimeTotal = string.IsNullOrEmpty(CurrentGameKey)
+                ? TimeSpan.Zero
+                : AppConfig.GetService<PlayTimeStatsService>().GetPlayTimeTotal(CurrentGameKey);
         }
         catch (Exception ex)
         {
@@ -53,7 +56,7 @@ public sealed partial class PlayTimeButton : UserControl
     {
         await new PlayTimeStatsDialog
         {
-            CurrentGameBiz = CurrentGameBiz,
+            CurrentGameKey = CurrentGameKey,
             XamlRoot = this.XamlRoot,
         }.ShowAsync();
         InitializePlayTime();

@@ -1,6 +1,5 @@
 ﻿using Dapper;
 using Microsoft.Extensions.Logging;
-using Arietta.Core;
 using Arietta.Features.Database;
 using System;
 using System.Collections.Generic;
@@ -47,9 +46,9 @@ internal sealed class PlayTimeStatsService
     public List<PlayTimeStats> GetPlayTimeStats(List<PlayTimeItemStruct> items)
     {
         List<PlayTimeStats> list = new();
-        Dictionary<(GameBiz, int), PlayTimeStats> sessionByKey = new();
+        Dictionary<(string, int), PlayTimeStats> sessionByKey = new();
 
-        void CloseSession((GameBiz, int) key, bool interruption)
+        void CloseSession((string, int) key, bool interruption)
         {
             if (sessionByKey.TryGetValue(key, out var s))
             {
@@ -59,7 +58,7 @@ internal sealed class PlayTimeStatsService
             }
         }
 
-        void StartSession((GameBiz, int) key, long ts)
+        void StartSession((string, int) key, long ts)
         {
             sessionByKey[key] = new PlayTimeStats
             {
@@ -125,17 +124,17 @@ internal sealed class PlayTimeStatsService
         return list;
     }
 
-    public TimeSpan GetPlayTimeTotal(GameBiz biz)
+    public TimeSpan GetPlayTimeTotal(string key)
     {
         long total = 0;
-        foreach (var session in GetPlayTimeInRange(biz, DateTimeOffset.FromUnixTimeMilliseconds(0), DateTimeOffset.Now))
+        foreach (var session in GetPlayTimeInRange(key, DateTimeOffset.FromUnixTimeMilliseconds(0), DateTimeOffset.Now))
         {
             total += session.EndTime - session.StartTime;
         }
         return TimeSpan.FromMilliseconds(total);
     }
 
-    public List<PlayTimeStats> GetPlayTimeInRange(GameBiz biz, DateTimeOffset start, DateTimeOffset end)
+    public List<PlayTimeStats> GetPlayTimeInRange(string key, DateTimeOffset start, DateTimeOffset end)
     {
         List<PlayTimeStats> result = new();
         long ts_start = start.ToUnixTimeMilliseconds();
@@ -149,7 +148,7 @@ internal sealed class PlayTimeStatsService
 
         var stats = dapper.Query<PlayTimeStats>(
             "SELECT * FROM PlayTimeStats WHERE GameBiz = @biz AND EndTime >= @ts_start AND StartTime < @ts_end AND StartTime >= 0 AND EndTime >= StartTime;",
-            new { biz, ts_start, ts_end });
+            new { biz = key, ts_start, ts_end });
         foreach (var stat in stats)
         {
             stat.StartTime = Math.Max(stat.StartTime, ts_start);
@@ -159,7 +158,7 @@ internal sealed class PlayTimeStatsService
 
         var items = dapper.Query<PlayTimeItemStruct>(
             "SELECT * FROM PlayTimeItem WHERE GameBiz = @biz AND TimeStamp >= @ts_start AND TimeStamp < @ts_end ORDER BY TimeStamp;",
-            new { biz, ts_start, ts_end }).ToList();
+            new { biz = key, ts_start, ts_end }).ToList();
         stats = GetPlayTimeStats(items);
         foreach (var stat in stats)
         {

@@ -155,6 +155,9 @@ public abstract partial class WindowEx : Window
         double scale = UIScale;
         int w = (int)((width * scale) ?? AppWindow.Size.Width);
         int h = (int)((height * scale) ?? AppWindow.Size.Height);
+
+        w = Math.Min(w, Math.Max(320, display.WorkArea.Width - 48));
+        h = Math.Min(h, Math.Max(240, display.WorkArea.Height - 48));
         int x = display.WorkArea.X + (display.WorkArea.Width - w) / 2;
         int y = display.WorkArea.Y + (display.WorkArea.Height - h) / 2;
         AppWindow.MoveAndResize(new RectInt32(x, y, w, h));

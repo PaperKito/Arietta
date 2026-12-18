@@ -39,12 +39,19 @@ public sealed partial class GameBannerAndPost : UserControl
 
     public GameBiz CurrentGameBiz { get; set; }
 
+    public GamePack? CurrentPack { get; set; }
+
 
     private void GameBannerAndPost_Loaded(object sender, RoutedEventArgs e)
     {
 
         GameLauncherSettingDialog.AnnouncementSettingChanged += OnAnnouncementSettingChanged;
+        UpdateProportionalSize();
         ApplyScale();
+        if (XamlRoot is { } root)
+        {
+            root.Changed += XamlRoot_Changed;
+        }
         _ = ReloadAsync();
     }
 
@@ -52,6 +59,10 @@ public sealed partial class GameBannerAndPost : UserControl
     private void GameBannerAndPost_Unloaded(object sender, RoutedEventArgs e)
     {
         GameLauncherSettingDialog.AnnouncementSettingChanged -= OnAnnouncementSettingChanged;
+        if (XamlRoot is { } root)
+        {
+            root.Changed -= XamlRoot_Changed;
+        }
         _bannerTimer.Stop();
     }
 
@@ -82,7 +93,9 @@ public sealed partial class GameBannerAndPost : UserControl
                 Show(false);
                 return;
             }
-            var data = await GameNoticeService.GetAsync(CurrentGameBiz);
+            var data = CurrentPack is not null
+                ? await GameNoticeService.GetPackAsync(CurrentPack)
+                : await GameNoticeService.GetAsync(CurrentGameBiz);
             if (data is null || (data.Value.Banners.Count == 0 && data.Value.Groups.Count == 0))
             {
                 _bannerTimer.Stop();
@@ -185,16 +198,48 @@ public sealed partial class GameBannerAndPost : UserControl
 
     private const double RestingScale = 0.8;
 
+    private const double BaseCardWidth = 380;
+    private const double BaseCardHeight = 304;
+
+    private const double MinUiScale = 1.0;
+    private const double MaxUiScale = 1.25;
+
+    private double _uiScale = 1.0;
+
     private bool _isPointerInside;
     private bool _isScaledOut;
     private Storyboard? _scaleStoryboard;
+
+    private double RestingScaled => (GameNoticeSettings.ScaleUpOnHover ? RestingScale : 1.0) * _uiScale;
+
+    private void UpdateProportionalSize()
+    {
+        double windowWidth = XamlRoot?.Size.Width ?? 0;
+        if (windowWidth <= 0)
+        {
+            return;
+        }
+        _uiScale = Math.Clamp(windowWidth / 1200, MinUiScale, MaxUiScale);
+        Grid_Host.Width = Math.Round(BaseCardWidth * _uiScale);
+        Grid_Host.Height = Math.Round(BaseCardHeight * _uiScale);
+        Transform_Card.CenterX = 0;
+        Transform_Card.CenterY = BaseCardHeight;
+        Transform_Card.TranslateX = 0;
+        Transform_Card.TranslateY = Math.Round(BaseCardHeight * (_uiScale - 1));
+    }
+
+    private void XamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        UpdateProportionalSize();
+        ApplyScale();
+    }
 
     private void ApplyScale()
     {
         _scaleStoryboard?.Stop();
         _isPointerInside = false;
         _isScaledOut = false;
-        double scale = GameNoticeSettings.ScaleUpOnHover ? RestingScale : 1.0;
+        double scale = RestingScaled;
         Transform_Card.ScaleX = scale;
         Transform_Card.ScaleY = scale;
     }
@@ -213,7 +258,7 @@ public sealed partial class GameBannerAndPost : UserControl
         {
             return;
         }
-        AnimateScale(1.0, 200);
+        AnimateScale(_uiScale, 200);
         _isScaledOut = true;
     }
 
@@ -225,7 +270,7 @@ public sealed partial class GameBannerAndPost : UserControl
         {
             return;
         }
-        AnimateScale(RestingScale, 250);
+        AnimateScale(RestingScaled, 250);
         _isScaledOut = false;
     }
 

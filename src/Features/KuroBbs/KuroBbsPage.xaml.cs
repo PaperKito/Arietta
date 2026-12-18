@@ -184,26 +184,17 @@ public sealed partial class KuroBbsPage : PageBase
             }
         }
         catch { }
-        Brush fillBrush = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
         if (source is not null)
         {
             image.Source = source;
             image.Visibility = Visibility.Visible;
             fallbackText.Visibility = Visibility.Collapsed;
-            if (ReferenceEquals(image, Image_Avatar))
-            {
-                Border_Avatar.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            }
         }
         else
         {
             image.Source = null;
             image.Visibility = Visibility.Collapsed;
             fallbackText.Visibility = Visibility.Visible;
-            if (ReferenceEquals(image, Image_Avatar))
-            {
-                Border_Avatar.Background = fillBrush;
-            }
         }
     }
 
@@ -213,11 +204,7 @@ public sealed partial class KuroBbsPage : PageBase
         {
             return string.IsNullOrEmpty(account.PgrAvatarUrl) ? account.KuroAvatarUrl : account.PgrAvatarUrl;
         }
-        if (!string.IsNullOrEmpty(account.KuroAvatarUrl))
-        {
-            return account.KuroAvatarUrl;
-        }
-        return account.AvatarUrl;
+        return string.IsNullOrEmpty(account.AvatarUrl) ? account.KuroAvatarUrl : account.AvatarUrl;
     }
 
     private static async Task BackfillPgrRoleInfoAsync(KuroBbsAccount account)
@@ -261,20 +248,58 @@ public sealed partial class KuroBbsPage : PageBase
         }
     }
 
+    internal static async Task BackfillKuroUserNameAsync(KuroBbsAccount account)
+    {
+        if (string.IsNullOrWhiteSpace(account.Token) || string.IsNullOrWhiteSpace(account.UserId))
+        {
+            return;
+        }
+        try
+        {
+            var info = await KuroBbsClient.Instance.GetUserInfoAsync(account.Token, account.UserId);
+            if (info is not { IsSuccess: true, Data: { } data })
+            {
+                return;
+            }
+            bool dirty = false;
+            string name = data.UserName.Trim();
+            if (name.Length > 0 && name != account.UserName)
+            {
+                account.UserName = name;
+                dirty = true;
+            }
+            if (string.IsNullOrWhiteSpace(account.KuroAvatarUrl) && !string.IsNullOrWhiteSpace(data.HeadUrl))
+            {
+                account.KuroAvatarUrl = data.HeadUrl.Trim();
+                dirty = true;
+            }
+            if (dirty)
+            {
+                KuroBbsAccountStore.AddOrUpdate(account, setCurrent: false);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.LogWarning(ex, "KuroBBS user info backfill exception");
+        }
+    }
+
     private void Grid_Avatar_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
     {
         Flyout_Accounts.ShowAt(Button_AccountSwitcher);
     }
 
-    private void NavigationViewItem_ModuleSettings_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
+    private async void NavigationViewItem_ModuleSettings_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
     {
-        Toggle_KuroCommunitySign.IsOn = AppConfig.GetConfig("KuroBbs_AutoSign_Community") != "0";
-        FlyoutBase.ShowAttachedFlyout((FrameworkElement)sender);
-    }
-
-    private void Toggle_KuroCommunitySign_Toggled(object sender, RoutedEventArgs e)
-    {
-        AppConfig.SetConfig("KuroBbs_AutoSign_Community", Toggle_KuroCommunitySign.IsOn ? "1" : "0");
+        try
+        {
+            var flyout = new KuroBbsSettingsFlyout(IsPgr);
+            await flyout.ShowAsync(NavigationViewItem_ModuleSettings);
+        }
+        catch (Exception ex)
+        {
+            InAppToast.MainWindow?.Error(ex, Lang.Instance.KuroBbs_Settings);
+        }
     }
 
 
@@ -363,7 +388,7 @@ public sealed partial class KuroBbsPage : PageBase
             row.Children.Add(new TextBlock { Text = string.IsNullOrEmpty(role.RoleName) ? roleId : role.RoleName });
             row.Children.Add(new TextBlock
             {
-                Text = $"Lv.{role.Level} · {role.ServerId}",
+                Text = $"Lv.{role.Level}",
                 FontSize = 12,
                 Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
             });
@@ -432,6 +457,7 @@ public sealed partial class KuroBbsPage : PageBase
         {
             return;
         }
+        await BackfillKuroUserNameAsync(account);
 
         if (IsPgr)
         {

@@ -9,55 +9,46 @@
              mc:Ignorable="d">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,12,0">
-        <StackPanel Spacing="28" MaxWidth="1000" HorizontalAlignment="Left" Padding="0,0,0,24">
+        <StackPanel Spacing="28" Padding="0,0,12,24">
 
-            <StackPanel Spacing="8">
-                <TextBlock FontSize="18"
-                           FontWeight="Bold"
-                           IsTextScaleFactorEnabled="False"
-                           Text="{x:Bind lang:Lang.Instance.FilePage_HardLink, Mode=OneWay}" />
-                <TextBlock MaxWidth="680"
-                           HorizontalAlignment="Left"
-                           FontSize="12"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           IsTextScaleFactorEnabled="False"
-                           Text="{x:Bind lang:Lang.Instance.FilePage_HardLinkDesc, Mode=OneWay}"
-                           TextWrapping="Wrap" />
-                <ToggleSwitch x:Name="Toggle_HardLink"
-                              Margin="0,4,0,-6"
-                              OffContent="{x:Bind lang:Lang.Instance.FilePage_Disabled, Mode=OneWay}"
-                              OnContent="{x:Bind lang:Lang.Instance.FilePage_Enabled, Mode=OneWay}"
-                              Toggled="Toggle_HardLink_Toggled" />
-            </StackPanel>
+            <Grid>
 
-            <StackPanel Spacing="8">
-                <TextBlock FontSize="18"
-                           FontWeight="Bold"
-                           IsTextScaleFactorEnabled="False"
-                           Text="{x:Bind lang:Lang.Instance.FilePage_SpeedLimit, Mode=OneWay}" />
-                <TextBlock MaxWidth="680"
-                           HorizontalAlignment="Left"
-                           FontSize="12"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           IsTextScaleFactorEnabled="False"
-                           Text="{x:Bind lang:Lang.Instance.FilePage_SpeedLimitDesc, Mode=OneWay}"
-                           TextWrapping="Wrap" />
-                <StackPanel Orientation="Horizontal"
-                            Spacing="12"
-                            Margin="0,4,0,-6">
-                    <NumberBox x:Name="Box_SpeedLimit"
-                               Width="110"
-                               MinWidth="0"
-                               Minimum="0"
-                               Maximum="124"
-                               SpinButtonPlacementMode="Hidden"
-                               ValueChanged="Box_SpeedLimit_ValueChanged" />
-                    <TextBlock VerticalAlignment="Center"
-                               FontWeight="SemiBold"
+                <Border x:Name="FocusSink"
+                        Width="0"
+                        Height="0"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        IsHitTestVisible="False"
+                        IsTabStop="True" />
+                <StackPanel Spacing="8">
+                    <TextBlock FontSize="18"
+                               FontWeight="Bold"
                                IsTextScaleFactorEnabled="False"
-                               Text="MB/s（＜125）" />
+                               Text="{x:Bind lang:Lang.Instance.FilePage_SpeedLimit, Mode=OneWay}" />
+                    <TextBlock MaxWidth="680"
+                               HorizontalAlignment="Left"
+                               FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               IsTextScaleFactorEnabled="False"
+                               Text="{x:Bind lang:Lang.Instance.FilePage_SpeedLimitDesc, Mode=OneWay}"
+                               TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal"
+                                Spacing="12"
+                                Margin="0,4,0,-6">
+                        <NumberBox x:Name="Box_SpeedLimit"
+                                   Width="110"
+                                   MinWidth="0"
+                                   Minimum="0"
+                                   Maximum="124"
+                                   SpinButtonPlacementMode="Hidden"
+                                   ValueChanged="Box_SpeedLimit_ValueChanged" />
+                        <TextBlock VerticalAlignment="Center"
+                                   FontWeight="SemiBold"
+                                   IsTextScaleFactorEnabled="False"
+                                   Text="MB/s（＜125）" />
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
+            </Grid>
 
             <StackPanel Spacing="8">
                 <TextBlock FontSize="18"
@@ -72,9 +63,11 @@
                            Text="{x:Bind lang:Lang.Instance.FilePage_DownloadThreadsDesc, Mode=OneWay}"
                            TextWrapping="Wrap" />
 
-                <StackPanel Orientation="Horizontal"
-                            Spacing="0"
-                            Margin="0,4,0,0">
+                <Grid Margin="0,4,0,0" ColumnSpacing="24">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" Spacing="16">
                         <RadioButton x:Name="Radio_ThreadsAuto"
                                      Checked="Radio_Threads_ModeChanged"
@@ -84,32 +77,66 @@
                                      Content="{x:Bind lang:Lang.Instance.FilePage_DownloadThreadsManual, Mode=OneWay}" />
                     </StackPanel>
 
-                    <ComboBox x:Name="Combo_Threads"
-                              Width="120"
-                              MaxDropDownHeight="320"
-                              VerticalAlignment="Center"
-                              SelectionChanged="Combo_Threads_SelectionChanged" />
-                </StackPanel>
+                    <Slider x:Name="Slider_Threads"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            Margin="0,0,24,0"
+                            StepFrequency="1"
+                            TickFrequency="1"
+                            TickPlacement="Outside"
+                            VerticalAlignment="Center"
+                            Style="{ThemeResource FatSliderStyle}"
+                            ValueChanged="Slider_Threads_ValueChanged" />
+                </Grid>
             </StackPanel>
 
-            <StackPanel Spacing="8">
-                <TextBlock FontSize="18"
-                           FontWeight="Bold"
-                           IsTextScaleFactorEnabled="False"
-                           Text="{x:Bind lang:Lang.Instance.FilePage_SystemUnzip, Mode=OneWay}" />
-                <TextBlock MaxWidth="680"
-                           HorizontalAlignment="Left"
-                           FontSize="12"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           IsTextScaleFactorEnabled="False"
-                           Text="{x:Bind lang:Lang.Instance.FilePage_SystemUnzipDesc, Mode=OneWay}"
-                           TextWrapping="Wrap" />
-                <ToggleSwitch x:Name="Toggle_SystemUnzip"
-                              Margin="0,4,0,-6"
-                              OffContent="{x:Bind lang:Lang.Instance.FilePage_Disabled, Mode=OneWay}"
-                              OnContent="{x:Bind lang:Lang.Instance.FilePage_Enabled, Mode=OneWay}"
-                              Toggled="Toggle_SystemUnzip_Toggled" />
-            </StackPanel>
+            <Grid ColumnSpacing="48">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="8">
+                    <TextBlock FontSize="18"
+                               FontWeight="Bold"
+                               IsTextScaleFactorEnabled="False"
+                               Text="{x:Bind lang:Lang.Instance.FilePage_SystemUnzip, Mode=OneWay}" />
+                    <TextBlock MaxWidth="680"
+                               HorizontalAlignment="Left"
+                               FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               IsTextScaleFactorEnabled="False"
+                               Text="{x:Bind lang:Lang.Instance.FilePage_SystemUnzipDesc, Mode=OneWay}"
+                               TextWrapping="Wrap" />
+                    <ToggleSwitch x:Name="Toggle_SystemUnzip"
+                                  Margin="0,4,0,-6"
+                                  OffContent="{x:Bind lang:Lang.Instance.FilePage_Disabled, Mode=OneWay}"
+                                  OnContent="{x:Bind lang:Lang.Instance.FilePage_Enabled, Mode=OneWay}"
+                                  Toggled="Toggle_SystemUnzip_Toggled" />
+                </StackPanel>
+                <StackPanel x:Name="Panel_ExtractCores"
+                            Grid.Column="1"
+                            Margin="0,0,24,0"
+                            Spacing="8">
+                    <TextBlock FontSize="18"
+                               FontWeight="Bold"
+                               IsTextScaleFactorEnabled="False"
+                               Text="{x:Bind lang:Lang.Instance.FilePage_ExtractThreads, Mode=OneWay}" />
+                    <TextBlock FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               IsTextScaleFactorEnabled="False"
+                               Text="{x:Bind lang:Lang.Instance.FilePage_ExtractThreadsDesc, Mode=OneWay}"
+                               TextWrapping="Wrap" />
+                    <Slider x:Name="Slider_ExtractCores"
+                            MinWidth="0"
+                            Margin="0,4,0,-6"
+                            StepFrequency="1"
+                            TickPlacement="Outside"
+                            Style="{ThemeResource FatSliderStyle}"
+                            ValueChanged="Slider_ExtractCores_ValueChanged" />
+                </StackPanel>
+            </Grid>
+
+            <StackPanel x:Name="Panel_PackSections" />
 
         </StackPanel>
     </ScrollViewer>

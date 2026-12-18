@@ -31,7 +31,7 @@ public sealed partial class DynamicBackgroundHost : UserControl
 
     private long _lastDrawTicks;
 
-    private string _qualityMode = "auto";
+    private int _qualityPercent = 100;
 
     private bool _windowVisible = true;
 
@@ -49,8 +49,7 @@ public sealed partial class DynamicBackgroundHost : UserControl
             }
         };
         _fpsIntervalMs = FpsToInterval(AppConfig.GetConfig(DynamicBackgroundStore.FpsCapConfigKey));
-        var configuredQuality = AppConfig.GetConfig(DynamicBackgroundStore.QualityConfigKey);
-        _qualityMode = configuredQuality is "high" or "medium" or "low" ? configuredQuality : "auto";
+        _qualityPercent = DynamicBackgroundStore.ParseQualityPercent(AppConfig.GetConfig(DynamicBackgroundStore.QualityConfigKey));
 
         Arietta.Features.GameLauncher.GameProcessMonitor.Changed += () => DispatcherQueue?.TryEnqueue(RefreshGameRunningPause);
         RefreshGameRunningPause();
@@ -61,9 +60,9 @@ public sealed partial class DynamicBackgroundHost : UserControl
         _fpsIntervalMs = fps > 0 ? 1000d / fps : 0;
     }
 
-    public void SetQuality(string quality)
+    public void SetQuality(int percent)
     {
-        _qualityMode = quality is "high" or "medium" or "low" ? quality : "auto";
+        _qualityPercent = Math.Clamp(percent, 10, 100);
     }
 
     public void RefreshGameRunningPause()
@@ -236,7 +235,7 @@ public sealed partial class DynamicBackgroundHost : UserControl
     {
         return double.TryParse(AppConfig.GetConfig(DynamicBackgroundStore.VolumeConfigKey), out double v)
             ? Math.Clamp(v, 0, 100)
-            : 0;
+            : 100;
     }
 
 
@@ -279,18 +278,7 @@ public sealed partial class DynamicBackgroundHost : UserControl
                     return;
                 }
 
-                double hostW = ActualWidth;
-                double hostH = ActualHeight;
-                double raster = XamlRoot?.RasterizationScale ?? 1;
-                double cover = hostW > 0 && hostH > 0 ? Math.Max(hostW * raster / width, hostH * raster / height) : 1;
-                double autoScale = Math.Min(cover, 1.0);
-                double scale = _qualityMode switch
-                {
-                    "high" => 1.0,
-                    "medium" => autoScale * 2d / 3,
-                    "low" => autoScale * 0.5,
-                    _ => autoScale,
-                };
+                double scale = _qualityPercent / 100.0;
                 int targetW = Math.Clamp((int)Math.Round(width * scale), 1, width);
                 int targetH = Math.Clamp((int)Math.Round(height * scale), 1, height);
                 if (_videoImageSource is null || targetW != _surfaceWidth || targetH != _surfaceHeight)

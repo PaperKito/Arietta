@@ -74,7 +74,7 @@ public static class KuroLauncherBackgroundClient
             GameBiz.WutheringWaves => new KuroLauncherApp(
                 "G152", "10003", "oLNgHF1CESo51DGHN2odtp40e3oI1HfZ", "official"),
             GameBiz.PunishingGrayRaven => new KuroLauncherApp(
-                "G148", "10012", "RnIUKs3r59Csliu3N0rl5uRWWBOFDaJL"),
+                "G148", "10003", "oLNgHF1CESo51DGHN2odtp40e3oI1HfZ", "official"),
             _ => null,
         };
     }
@@ -96,6 +96,8 @@ public static class KuroLauncherBackgroundClient
         {
             GameBiz.WutheringWavesGlobal => GameBiz.WutheringWaves,
             GameBiz.WutheringWavesBilibili => GameBiz.WutheringWaves,
+
+            GameBiz.External => biz,
             _ => GameBiz.WutheringWaves,
         };
     }
@@ -120,17 +122,18 @@ public static class KuroLauncherBackgroundClient
         new(GameBiz.WutheringWaves,
             new KuroLauncherApp("G153", "50004", "P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "official"),
             SloganHostsOverseas, SloganLanguagesWutheringWaves),
+
         new(GameBiz.PunishingGrayRaven,
-            new KuroLauncherApp("G143", "50015", "LWdk9D2Ep9mpJmqBZZkcPBU2YNraEWBQ"),
+            new KuroLauncherApp("G143", "50004", "P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "en"),
             SloganHostsOverseas, new[] { "en" }),
         new(GameBiz.PunishingGrayRaven,
-            new KuroLauncherApp("G279", "50016", "i2n5NLmdCAmOGP3J1tJOlWKNSMQuyWL7"),
+            new KuroLauncherApp("G279", "50004", "P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "tw"),
             SloganHostsOverseas, new[] { "zh-Hant" }),
         new(GameBiz.PunishingGrayRaven,
-            new KuroLauncherApp("G282", "50007", "NxWGZ0d254oWqZKuuL6szOK7WRLPt668"),
+            new KuroLauncherApp("G282", "50004", "P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "jp"),
             SloganHostsOverseas, new[] { "ja" }),
         new(GameBiz.PunishingGrayRaven,
-            new KuroLauncherApp("G286", "50011", "XefwDdpgPxxLABoTOD0yuqTFBC3koJZ0"),
+            new KuroLauncherApp("G286", "50004", "P7xcUZnEr1AXIGON25E6KjpOgTlVrg6e", "kr"),
             SloganHostsOverseas, new[] { "ko" }),
     };
 
@@ -283,6 +286,34 @@ public static class KuroLauncherBackgroundClient
             }
             id = background.GetString();
             return !string.IsNullOrWhiteSpace(id);
+        }
+    }
+
+    public static async Task<bool> FilesHaveSameContentAsync(string pathA, string pathB, CancellationToken ct = default)
+    {
+        try
+        {
+            if (!File.Exists(pathA) || !File.Exists(pathB))
+            {
+                return false;
+            }
+            if (new FileInfo(pathA).Length != new FileInfo(pathB).Length)
+            {
+                return false;
+            }
+            await using var a = File.OpenRead(pathA);
+            await using var b = File.OpenRead(pathB);
+            byte[] ha = await System.Security.Cryptography.SHA256.HashDataAsync(a, ct);
+            byte[] hb = await System.Security.Cryptography.SHA256.HashDataAsync(b, ct);
+            return ha.AsSpan().SequenceEqual(hb);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
         }
     }
 

@@ -31,57 +31,61 @@ internal class PlayTimeRecordService
             AppConfig.GetService<PlayTimeStatsService>());
     }
 
-    public async Task LogPlayTimeAsync(GameBiz biz, int pid)
+    public async Task LogPlayTimeAsync(string key, int pid)
     {
         try
         {
+
+            Arietta.Helpers.WorkingSet.Trim();
             var instance = AppInstance.FindOrRegisterForKey($"playtime_{pid}");
             if (!instance.IsCurrent)
             {
-                _logger.LogWarning("Game process ({biz}, {gamePid}) has been recorded by process ({playtimePid})", biz, pid, instance.ProcessId);
+                _logger.LogWarning("Game process ({key}, {gamePid}) has been recorded by process ({playtimePid})", key, pid, instance.ProcessId);
                 return;
             }
-            _logger.LogInformation("Start to log playtime ({biz}, {pid})", biz, pid);
+            _logger.LogInformation("Start to log playtime ({key}, {pid})", key, pid);
             var process = Process.GetProcessById(pid);
-            LogStartState(biz, process);
+
+            DateTime sessionStart = TryGetStartTime(process) ?? DateTime.Now;
+            LogStartState(key, process, sessionStart);
             var sw = Stopwatch.StartNew();
             long last = 0;
             while (true)
             {
                 await Task.Delay(Random.Shared.Next(800, 1200));
-                if (process.HasExited)
+                if (HasExitedSafe(process))
                 {
                     var now = DateTimeOffset.Now;
-                    Log(biz, pid, PlayTimeState.Stop, now.ToUnixTimeMilliseconds(), $"{process.ProcessName} [{now}]");
-                    SavePlayTimeStats(biz, pid, process.StartTime, now.DateTime);
+                    Log(key, pid, PlayTimeState.Stop, now.ToUnixTimeMilliseconds(), $"{SafeProcessName(process)} [{now}]");
+                    SavePlayTimeStats(key, pid, sessionStart, now.DateTime);
                     break;
                 }
                 else
                 {
                     if (sw.ElapsedMilliseconds - last > 30000)
                     {
-                        Log(biz, pid, PlayTimeState.Play);
+                        Log(key, pid, PlayTimeState.Play);
                         last = sw.ElapsedMilliseconds;
                     }
                 }
             }
-            DatabaseService.SetValue($"playtime_total_{biz}", _playTimeStatsService.GetPlayTimeTotal(biz));
-            _logger.LogInformation("End log playtime ({biz}, {pid})", biz, pid);
+            DatabaseService.SetValue($"playtime_total_{key}", _playTimeStatsService.GetPlayTimeTotal(key));
+            _logger.LogInformation("End log playtime ({key}, {pid})", key, pid);
         }
         catch (Exception ex)
         {
-            Log(biz, pid, PlayTimeState.Error, 0, ex.Message);
-            _logger.LogError(ex, "Log play time: GameBiz {biz}, Pid {pid}", biz, pid);
+            Log(key, pid, PlayTimeState.Error, 0, ex.Message);
+            _logger.LogError(ex, "Log play time: GameBiz {key}, Pid {pid}", key, pid);
         }
     }
 
-    private void LogStartState(GameBiz biz, Process process)
+    private void LogStartState(string key, Process process, DateTime processStartTime)
     {
-        var startTime = new DateTimeOffset(process.StartTime);
-        Log(biz, process.Id, PlayTimeState.Start, startTime.ToUnixTimeMilliseconds(), $"{process.ProcessName} [{startTime}]");
+        var startTime = new DateTimeOffset(processStartTime);
+        Log(key, process.Id, PlayTimeState.Start, startTime.ToUnixTimeMilliseconds(), $"{SafeProcessName(process)} [{startTime}]");
         using var dapper = DatabaseService.CreateConnection();
 
-        var last = dapper.QueryFirstOrDefault<PlayTimeItemStruct>("SELECT * FROM PlayTimeItem WHERE GameBiz = @biz AND Pid = @Id ORDER BY TimeStamp DESC LIMIT 1;", new { biz, process.Id });
+        var last = dapper.QueryFirstOrDefault<PlayTimeItemStruct>("SELECT * FROM PlayTimeItem WHERE GameBiz = @key AND Pid = @Id ORDER BY TimeStamp DESC LIMIT 1;", new { key, process.Id });
         DateTimeOffset time = startTime;
         if (last.TimeStamp > startTime.ToUnixTimeMilliseconds())
         {
@@ -100,7 +104,7 @@ internal class PlayTimeRecordService
                     list.Add(new PlayTimeItem
                     {
                         TimeStamp = time.ToUnixTimeMilliseconds(),
-                        GameBiz = biz,
+                        GameBiz = key,
                         Pid = process.Id,
                         State = PlayTimeState.Play,
                     });
@@ -116,7 +120,7 @@ internal class PlayTimeRecordService
         }
     }
 
-    private void Log(GameBiz biz, int pid, PlayTimeState state, long ts = 0, string? message = null)
+    private void Log(string key, int pid, PlayTimeState state, long ts = 0, string? message = null)
     {
         try
         {
@@ -124,7 +128,7 @@ internal class PlayTimeRecordService
             var item = new PlayTimeItem
             {
                 TimeStamp = ts == 0 ? DateTimeOffset.Now.ToUnixTimeMilliseconds() : ts,
-                GameBiz = biz,
+                GameBiz = key,
                 Pid = pid,
                 State = state,
                 Message = message,
@@ -133,18 +137,18 @@ internal class PlayTimeRecordService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Log play time: GameBiz {biz}, Pid {pid}, State {state}, Message {message}", biz, pid, state, message);
+            _logger.LogError(ex, "Log play time: GameBiz {key}, Pid {pid}, State {state}, Message {message}", key, pid, state, message);
         }
     }
 
-    private void SavePlayTimeStats(GameBiz biz, int pid, DateTime startTime, DateTime endTime)
+    private void SavePlayTimeStats(string key, int pid, DateTime startTime, DateTime endTime)
     {
         try
         {
             using var dapper = DatabaseService.CreateConnection();
             var stats = new PlayTimeStats
             {
-                GameBiz = biz,
+                GameBiz = key,
                 Pid = pid,
                 StartTime = new DateTimeOffset(startTime).ToUnixTimeMilliseconds(),
                 EndTime = new DateTimeOffset(endTime).ToUnixTimeMilliseconds(),
@@ -153,53 +157,59 @@ internal class PlayTimeRecordService
             dapper.Execute("INSERT OR REPLACE INTO PlayTimeStats (GameBiz, Pid, StartTime, EndTime, Interruption, Type) VALUES (@GameBiz, @Pid, @StartTime, @EndTime, @Interruption, @Type);", stats);
             dapper.Execute("DELETE FROM PlayTimeItem WHERE GameBiz = @GameBiz AND Pid = @Pid AND TimeStamp >= @StartTime AND TimeStamp <= @EndTime;", stats);
             t.Commit();
-            _logger.LogInformation("Save play time stats: GameBiz {biz}, Pid {pid}, StartTime {startTime}, EndTime {endTime}, Interruption {interruption}", biz, pid, startTime, endTime, false);
+            _logger.LogInformation("Save play time stats: GameBiz {key}, Pid {pid}, StartTime {startTime}, EndTime {endTime}, Interruption {interruption}", key, pid, startTime, endTime, false);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Save play time stats: GameBiz {biz}, Pid {pid}, StartTime {startTime}, EndTime {endTime}, Interruption {interruption}", biz, pid, startTime, endTime, false);
+            _logger.LogError(ex, "Save play time stats: GameBiz {key}, Pid {pid}, StartTime {startTime}, EndTime {endTime}, Interruption {interruption}", key, pid, startTime, endTime, false);
         }
     }
 
-    public Task StartProcessToLogAsync(GameId gameId, int? anchorPid = null)
+    public Task StartProcessToLogAsync(string key, int? anchorPid = null)
     {
         try
         {
-            _logger.LogInformation("Start to log playtime ({biz}), waiting for the game process in the helper process", gameId.GameBiz);
-            StartPlayTimeLoggerProcess(gameId.GameBiz, null, anchorPid);
+            _logger.LogInformation("Start to log playtime ({key}), waiting for the game process in the helper process", key);
+            StartPlayTimeLoggerProcess(key, null, anchorPid);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Start process to log play time: {biz}", gameId.GameBiz);
+            _logger.LogError(ex, "Start process to log play time: {key}", key);
         }
         return Task.CompletedTask;
     }
 
-    public Task StartProcessToLogAsync(GameId gameId, int launchedPid, string launchedProcessName)
+    public Task StartProcessToLogAsync(string key, int launchedPid, string launchedProcessName)
     {
-        string[] names = GetGameExeNames(gameId);
+        string[] names = GetGameExeNames(key);
         bool launchedIsGame = names.Length > 0
             && string.Equals(launchedProcessName, Path.GetFileNameWithoutExtension(names[0]), StringComparison.OrdinalIgnoreCase);
         if (launchedIsGame)
         {
-            return StartProcessToLogAsync(gameId, launchedPid);
+            return StartProcessToLogAsync(key, launchedPid);
         }
-        StartProcessToLogAsync(gameId, anchorPid: launchedPid);
+        StartProcessToLogAsync(key, anchorPid: launchedPid);
         return Task.CompletedTask;
     }
 
-    public async Task WaitGameProcessAndLogAsync(GameBiz biz, int anchorPid = 0)
+    public async Task WaitGameProcessAndLogAsync(string key, int anchorPid = 0)
     {
         try
         {
 
-            var waiter = AppInstance.FindOrRegisterForKey($"playtime_wait_{biz}");
+            var waiter = AppInstance.FindOrRegisterForKey($"playtime_wait_{key.Replace(':', '_')}");
             if (!waiter.IsCurrent)
             {
-                _logger.LogWarning("Another helper process is waiting for the game process ({biz}, {pid})", biz, waiter.ProcessId);
+                _logger.LogWarning("Another helper process is waiting for the game process ({key}, {pid})", key, waiter.ProcessId);
                 return;
             }
-            string[] names = GetGameExeNames(new GameId(biz, biz.ToString()));
+            string[] names = GetGameExeNames(key);
+            if (names.Length == 0)
+            {
+
+                _logger.LogError("No exe names resolved for key {key}: game entry not found (game pack registry not loaded?)", key);
+                return;
+            }
             DateTime deadline = DateTime.Now.AddSeconds(30);
             DateTime hardCap = DateTime.Now.AddMinutes(10);
             Process? lastResort = null;
@@ -209,18 +219,18 @@ internal class PlayTimeRecordService
                 var parents = anchorPid > 0 ? ProcessTree.BuildParentMap() : null;
 
                 var process = parents is { Count: > 0 }
-                    ? FindLoggableProcess(biz, names, anchorPid, anchorPid, parents)
-                    : FindLoggableProcess(biz, names, anchorPid, 0, null);
+                    ? FindLoggableProcess(key, names, anchorPid, anchorPid, parents)
+                    : FindLoggableProcess(key, names, anchorPid, 0, null);
                 if (process is not null)
                 {
-                    await LogPlayTimeAsync(biz, process.Id);
+                    await LogPlayTimeAsync(key, process.Id);
                     return;
                 }
 
                 if (anchorPid > 0)
                 {
                     lastResort?.Dispose();
-                    lastResort = FindLoggableProcess(biz, names, anchorPid, 0, null);
+                    lastResort = FindLoggableProcess(key, names, anchorPid, 0, null);
                 }
 
                 if (anchorPid > 0 && IsProcessAlive(anchorPid) && DateTime.Now < hardCap)
@@ -234,18 +244,18 @@ internal class PlayTimeRecordService
                 if (lastResort is not null)
                 {
 
-                    _logger.LogWarning("Anchored wait found no descendant ({biz}, anchor {anchor}); falling back to pid {pid}",
-                        biz, anchorPid, lastResort.Id);
-                    await LogPlayTimeAsync(biz, lastResort.Id);
+                    _logger.LogWarning("Anchored wait found no descendant ({key}, anchor {anchor}); falling back to pid {pid}",
+                        key, anchorPid, lastResort.Id);
+                    await LogPlayTimeAsync(key, lastResort.Id);
                     return;
                 }
-                _logger.LogWarning("No game process found within 30s ({biz}), playtime not recorded: {names}", biz, string.Join("/", names));
+                _logger.LogWarning("No game process found within 30s ({key}), playtime not recorded: {names}", key, string.Join("/", names));
                 return;
             }
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Wait game process to log play time: {biz}", biz);
+            _logger.LogError(ex, "Wait game process to log play time: {key}", key);
         }
     }
 
@@ -255,11 +265,72 @@ internal class PlayTimeRecordService
         try
         {
             using var process = Process.GetProcessById(pid);
-            return !process.HasExited;
+            return !HasExitedSafe(process);
         }
         catch
         {
             return false;
+        }
+    }
+
+    private static DateTime? TryGetStartTime(Process process)
+    {
+        try
+        {
+            return process.StartTime;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+
+    private static string SafeProcessName(Process process)
+    {
+        try
+        {
+            return process.ProcessName;
+        }
+        catch
+        {
+            return "?";
+        }
+    }
+
+    private static bool HasExitedSafe(Process process)
+    {
+        try
+        {
+            return process.HasExited;
+        }
+        catch
+        {
+
+        }
+        if (ProcessImage.GetPath(process) is not null)
+        {
+            return false;
+        }
+        try
+        {
+            Process[] all = Process.GetProcesses();
+            try
+            {
+                int pid = process.Id;
+                return !all.Any(x => x.Id == pid);
+            }
+            finally
+            {
+                foreach (Process p in all)
+                {
+                    p.Dispose();
+                }
+            }
+        }
+        catch
+        {
+            return true;
         }
     }
 
@@ -291,15 +362,15 @@ internal class PlayTimeRecordService
         }
     }
 
-    public static bool HasOwnStartRecord(GameBiz biz, int pid)
+    public static bool HasOwnStartRecord(string key, int pid)
     {
         try
         {
             using var dapper = DatabaseService.CreateConnection();
 
             return dapper.ExecuteScalar<long>(
-                "SELECT COUNT(*) FROM PlayTimeItem WHERE GameBiz = @biz AND Pid = @pid AND State = @state;",
-                new { biz, pid, state = (int)PlayTimeState.Start }) > 0;
+                "SELECT COUNT(*) FROM PlayTimeItem WHERE GameBiz = @key AND Pid = @pid AND State = @state;",
+                new { key, pid, state = (int)PlayTimeState.Start }) > 0;
         }
         catch
         {
@@ -307,18 +378,18 @@ internal class PlayTimeRecordService
         }
     }
 
-    public static bool IsOwnRestartedSession(GameBiz biz, int pid, DateTime processStartTime)
+    public static bool IsOwnRestartedSession(string key, int pid, DateTime processStartTime)
     {
         try
         {
 
-            if (HasOwnStartRecord(biz, pid))
+            if (HasOwnStartRecord(key, pid))
             {
                 return false;
             }
             using var dapper = DatabaseService.CreateConnection();
             long lastEndMs = dapper.ExecuteScalar<long>(
-                "SELECT COALESCE(MAX(EndTime), 0) FROM PlayTimeStats WHERE GameBiz = @biz;", new { biz });
+                "SELECT COALESCE(MAX(EndTime), 0) FROM PlayTimeStats WHERE GameBiz = @key;", new { key });
             if (lastEndMs <= 0)
             {
                 return false;
@@ -329,7 +400,7 @@ internal class PlayTimeRecordService
                 return false;
             }
 
-            return !HasStartRecordForOtherBiz(biz, pid);
+            return !HasStartRecordForOtherKey(key, pid);
         }
         catch
         {
@@ -337,15 +408,15 @@ internal class PlayTimeRecordService
         }
     }
 
-    public static bool HasStatsRecord(GameBiz biz, long minEndTimeMs)
+    public static bool HasStatsRecord(string key, long minEndTimeMs)
     {
         try
         {
             using var dapper = DatabaseService.CreateConnection();
 
             return dapper.ExecuteScalar<long>(
-                "SELECT COUNT(*) FROM PlayTimeStats WHERE GameBiz = @biz AND EndTime >= @minEndTimeMs;",
-                new { biz, minEndTimeMs }) > 0;
+                "SELECT COUNT(*) FROM PlayTimeStats WHERE GameBiz = @key AND EndTime >= @minEndTimeMs;",
+                new { key, minEndTimeMs }) > 0;
         }
         catch
         {
@@ -353,7 +424,7 @@ internal class PlayTimeRecordService
         }
     }
 
-    private Process? FindLoggableProcess(GameBiz biz, string[] names, int excludePid = 0, int anchorPid = 0, Dictionary<int, int>? parents = null)
+    private Process? FindLoggableProcess(string key, string[] names, int excludePid = 0, int anchorPid = 0, Dictionary<int, int>? parents = null)
     {
         bool requireDescendant = anchorPid > 0 && parents is { Count: > 0 };
         foreach (var process in EnumerateSessionProcesses(names))
@@ -370,47 +441,57 @@ internal class PlayTimeRecordService
                 if (requireDescendant && !ProcessTree.IsSelfOrDescendant(id, anchorPid, parents!))
                 {
 
+                    LogCandidateOnce(id, "notdesc", () => AppConfig.GetLogger<PlayTimeRecordService>().LogInformation(
+                        "FindLoggableProcess ({key}) rejected pid {pid}: not a descendant of anchor {anchor}", key, id, anchorPid));
                     process.Dispose();
                     continue;
                 }
-                if (HasStartRecordForOtherBiz(biz, id))
+                if (HasStartRecordForOtherKey(key, id))
                 {
 
+                    LogCandidateOnce(id, "otherkey", () => AppConfig.GetLogger<PlayTimeRecordService>().LogInformation(
+                        "FindLoggableProcess ({key}) rejected pid {pid}: Start record belongs to another key", key, id));
                     process.Dispose();
                     continue;
                 }
                 if (AppInstance.GetInstances().Any(x => x.Key == $"playtime_{id}"))
                 {
 
+                    LogCandidateOnce(id, "recording", () => AppConfig.GetLogger<PlayTimeRecordService>().LogInformation(
+                        "FindLoggableProcess ({key}) rejected pid {pid}: another logger already owns it", key, id));
                     process.Dispose();
                     continue;
                 }
                 string? image = ProcessImage.GetPath(process);
-                if (image is not null && IsUnderOtherGameDir(biz, image))
+                if (image is not null && IsUnderOtherGameDir(key, image))
                 {
 
+                    LogCandidateOnce(id, "otherdir", () => AppConfig.GetLogger<PlayTimeRecordService>().LogInformation(
+                        "FindLoggableProcess ({key}) rejected pid {pid}: image {image} sits under another entry's dir", key, id, image));
                     process.Dispose();
                     continue;
                 }
                 return process;
             }
-            catch
+            catch (Exception ex)
             {
 
+                LogCandidateOnce(process.Id, "throw", () => AppConfig.GetLogger<PlayTimeRecordService>().LogWarning(
+                    "FindLoggableProcess ({key}) failed on pid {pid}: {msg}", key, process.Id, ex.Message));
             }
         }
         return null;
     }
 
-    private void StartPlayTimeLoggerProcess(GameBiz biz, int? pid, int? anchorPid = null)
+    private void StartPlayTimeLoggerProcess(string key, int? pid, int? anchorPid = null)
     {
         try
         {
             string exe = Environment.ProcessPath
                 ?? Path.Combine(AppContext.BaseDirectory, $"{AppConfig.AppName}.exe");
             string arguments = pid is null
-                ? $"playtime --biz {biz}"
-                : $"playtime --biz {biz} --pid {pid}";
+                ? $"playtime --biz \"{key}\""
+                : $"playtime --biz \"{key}\" --pid {pid}";
             if (anchorPid is { } anchor)
             {
                 arguments += $" --anchor-pid {anchor}";
@@ -426,46 +507,47 @@ internal class PlayTimeRecordService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Start playtime logger process: GameBiz {biz}, Pid {pid}", biz, pid);
+            _logger.LogError(ex, "Start playtime logger process: GameBiz {key}, Pid {pid}", key, pid);
         }
     }
 
-    public async Task StartProcessToLogAsync(GameId gameId, int pid)
+    public async Task StartProcessToLogAsync(string key, int pid)
     {
         try
         {
             Process process = Process.GetProcessById(pid);
-            var biz = gameId.GameBiz;
-            string[] names = GetGameExeNames(gameId);
-            if (!names.Contains(process.ProcessName, StringComparer.OrdinalIgnoreCase))
+            string[] names = GetGameExeNames(key);
+            string processName = SafeProcessName(process);
+            if (names.Length > 0 && !names.Contains(processName, StringComparer.OrdinalIgnoreCase))
             {
-                _logger.LogWarning("Game process ({biz}, {gamePid}) is not the expected process ({name})", biz, pid, process.ProcessName);
+                _logger.LogWarning("Game process ({key}, {gamePid}) is not the expected process ({name})", key, pid, processName);
                 return;
             }
             if (AppInstance.GetInstances().Any(x => x.Key == $"playtime_{pid}"))
             {
-                _logger.LogWarning("Game process ({biz}, {gamePid}) has been recorded by another process", biz, pid);
+                _logger.LogWarning("Game process ({key}, {gamePid}) has been recorded by another process", key, pid);
                 return;
             }
 
-            _logger.LogInformation("Start process to log play time: GameBiz {biz}, Pid {pid}", biz, pid);
-            StartPlayTimeLoggerProcess(biz, pid);
+            _logger.LogInformation("Start process to log play time: GameBiz {key}, Pid {pid}", key, pid);
+            StartPlayTimeLoggerProcess(key, pid);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Start process to log play time: GameBiz {biz}, Pid {pid}", gameId.GameBiz, pid);
+            _logger.LogError(ex, "Start process to log play time: GameBiz {key}, Pid {pid}", key, pid);
         }
     }
 
-    public string[] GetGameExeNames(GameId gameId)
+    public string[] GetGameExeNames(string key)
     {
 
-        var names = GameRegistry.GetEntry(gameId.GameBiz).ExeNames
+        GameRegistry.GameEntry? entry = GameRegistry.FindEntryByKey(key);
+        var names = (entry?.ExeNames ?? Array.Empty<string>())
             .Select(x => Path.GetFileNameWithoutExtension(x))
             .Where(x => !string.IsNullOrWhiteSpace(x))
             .Cast<string>()
             .ToList();
-        string? path = GameRegistry.GetConfiguredExePath(gameId.GameBiz);
+        string? path = GameRegistry.GetConfiguredExePath(entry);
         if (!string.IsNullOrWhiteSpace(path))
         {
             string configured = Path.GetFileNameWithoutExtension(path);
@@ -487,14 +569,15 @@ internal class PlayTimeRecordService
         }
     }
 
-    public Process? FindRunningClient(GameBiz biz)
+    public Process? FindRunningClient(string key)
     {
         try
         {
-            string[] names = GetGameExeNames(new GameId(biz, biz.ToString()));
-            string? root = Path.GetDirectoryName(GameRegistry.GetConfiguredExePath(biz));
+            string[] names = GetGameExeNames(key);
 
-            int anchor = GameLaunchAnchor.Get(biz);
+            string? root = Path.GetDirectoryName(GameRegistry.GetConfiguredExePath(GameRegistry.FindEntryByKey(key)));
+
+            int anchor = GameLaunchAnchor.Get(key);
             var parents = anchor > 0 ? ProcessTree.BuildParentMap() : null;
             if (parents is { Count: 0 })
             {
@@ -504,7 +587,7 @@ internal class PlayTimeRecordService
             Process? fallback = null;
             foreach (Process process in EnumerateSessionProcesses(names))
             {
-                if (HasStartRecordForOtherBiz(biz, process.Id))
+                if (HasStartRecordForOtherKey(key, process.Id))
                 {
 
                     process.Dispose();
@@ -515,16 +598,16 @@ internal class PlayTimeRecordService
                 {
 
                     LogCandidateOnce(process.Id, "match", () => AppConfig.GetLogger<PlayTimeRecordService>().LogInformation(
-                        "FindRunningClient ({biz}) matched own dir: pid {pid}, image {image}", biz, process.Id, image));
+                        "FindRunningClient ({key}) matched own dir: pid {pid}, image {image}", key, process.Id, image));
                     anchored?.Dispose();
                     fallback?.Dispose();
                     return process;
                 }
 
-                if (image is not null && IsUnderOtherGameDir(biz, image))
+                if (image is not null && IsUnderOtherGameDir(key, image))
                 {
                     LogCandidateOnce(process.Id, "other", () => AppConfig.GetLogger<PlayTimeRecordService>().LogInformation(
-                        "FindRunningClient ({biz}) excluded other-server process: pid {pid}, image {image}", biz, process.Id, image));
+                        "FindRunningClient ({key}) excluded other-server process: pid {pid}, image {image}", key, process.Id, image));
                     process.Dispose();
                     continue;
                 }
@@ -547,8 +630,8 @@ internal class PlayTimeRecordService
                     if (image is null)
                     {
                         LogCandidateOnce(process.Id, "unreadable", () => AppConfig.GetLogger<PlayTimeRecordService>().LogWarning(
-                            "FindRunningClient ({biz}) pid {pid}: image path unreadable, fallback to name-only match (multi-install attribution unreliable)",
-                            biz, process.Id));
+                            "FindRunningClient ({key}) pid {pid}: image path unreadable, fallback to name-only match (multi-install attribution unreliable)",
+                            key, process.Id));
                     }
                     fallback = process;
                 }
@@ -572,14 +655,14 @@ internal class PlayTimeRecordService
         return null;
     }
 
-    public static bool HasStartRecordForOtherBiz(GameBiz biz, int pid)
+    public static bool HasStartRecordForOtherKey(string key, int pid)
     {
         try
         {
             using var dapper = DatabaseService.CreateConnection();
             return dapper.ExecuteScalar<long>(
-                "SELECT COUNT(*) FROM PlayTimeItem WHERE Pid = @pid AND State = @state AND GameBiz != @biz;",
-                new { pid, state = (int)PlayTimeState.Start, biz }) > 0;
+                "SELECT COUNT(*) FROM PlayTimeItem WHERE Pid = @pid AND State = @state AND GameBiz != @key;",
+                new { pid, state = (int)PlayTimeState.Start, key }) > 0;
         }
         catch
         {
@@ -587,21 +670,44 @@ internal class PlayTimeRecordService
         }
     }
 
-    private static bool IsUnderOtherGameDir(GameBiz biz, string imagePath)
+    private static bool IsUnderOtherGameDir(string key, string imagePath)
     {
+
+        string? ownRoot = NormalizeDir(Path.GetDirectoryName(GameRegistry.GetConfiguredExePath(GameRegistry.FindEntryByKey(key))));
         foreach (GameRegistry.GameEntry entry in GameRegistry.Games)
         {
-            if (entry.Biz == biz)
+
+            if (string.Equals(entry.Key, key, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
-            string? otherRoot = Path.GetDirectoryName(GameRegistry.GetConfiguredExePath(entry.Biz));
-            if (otherRoot is not null && IsUnderGameDir(imagePath, otherRoot))
+            string? otherRoot = NormalizeDir(Path.GetDirectoryName(GameRegistry.GetConfiguredExePath(entry)));
+            if (otherRoot is null || string.Equals(otherRoot, ownRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (IsUnderGameDir(imagePath, otherRoot))
             {
                 return true;
             }
         }
         return false;
+    }
+
+    private static string? NormalizeDir(string? dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            return null;
+        }
+        try
+        {
+            return Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+        catch
+        {
+            return dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
     }
 
     private static bool IsUnderGameDir(string? imagePath, string gameRoot)

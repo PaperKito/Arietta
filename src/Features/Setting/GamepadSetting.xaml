@@ -12,7 +12,7 @@
     <ScrollViewer HorizontalScrollMode="Disabled"
                   HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="4" MaxWidth="1000" HorizontalAlignment="Left">
+        <StackPanel Spacing="4" Padding="0,0,24,24">
 
             <StackPanel Margin="0,0,0,12"
                         Orientation="Horizontal"
@@ -79,6 +79,8 @@
                        Visibility="Collapsed" />
 
             <TextBlock Margin="0,12,0,0"
+                       MaxWidth="680"
+                       HorizontalAlignment="Left"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Text="{x:Bind lang:Lang.Instance.GamepadPage_ShareNote}"
                        TextWrapping="Wrap" />

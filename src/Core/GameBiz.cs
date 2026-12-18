@@ -69,7 +69,9 @@ public static class GameRegistry
 
         public bool IsExternal => PackId is not null;
 
-        public string ShortName => Pack?.DisplayName ?? Biz switch
+        public string ShortName => Pack is { } pack
+            ? pack.ServerShortName
+            : Biz switch
         {
             GameBiz.WutheringWaves => Localization.Lang.Instance.GameBiz_ShortCn,
             GameBiz.WutheringWavesGlobal => Localization.Lang.Instance.GameBiz_ShortGlobal,
@@ -91,25 +93,30 @@ public static class GameRegistry
             _ => "ms-appx:///Assets/Image/Game/gameicon_wuwa.png",
         };
 
-        public string? ServerIconPath => IsExternal ? null : Biz switch
-        {
-            GameBiz.WutheringWavesBilibili => "ms-appx:///Assets/Image/Game/gameicon_bilibili.png",
-            _ => null,
-        };
+        public string? ServerIconPath => Pack?.ServerIconPath
+            ?? (IsExternal ? null : Biz switch
+            {
+                GameBiz.WutheringWavesBilibili => "ms-appx:///Assets/Image/Game/gameicon_bilibili.png",
+                _ => null,
+            });
 
-        public string ServerCode => Pack?.ServerCode ?? Biz switch
-        {
-            GameBiz.WutheringWaves => "CN",
-            GameBiz.WutheringWavesGlobal => "GL",
-            GameBiz.PunishingGrayRaven => "CN",
-            GameBiz.PunishingGrayRavenGlobal => "GL",
-            GameBiz.PunishingGrayRavenKorea => "KR",
-            GameBiz.PunishingGrayRavenJapan => "JP",
-            GameBiz.PunishingGrayRavenTaiwan => "TW",
-            _ => "",
-        };
+        public string ServerCode => Pack?.ServerIconPath is not null
+            ? ""
+            : (Pack?.ServerCode ?? Biz switch
+            {
+                GameBiz.WutheringWaves => "CN",
+                GameBiz.WutheringWavesGlobal => "GL",
+                GameBiz.PunishingGrayRaven => "CN",
+                GameBiz.PunishingGrayRavenGlobal => "GL",
+                GameBiz.PunishingGrayRavenKorea => "KR",
+                GameBiz.PunishingGrayRavenJapan => "JP",
+                GameBiz.PunishingGrayRavenTaiwan => "TW",
+                _ => "",
+            });
 
-        public string[] ExeNames => Pack is { ExeNames.Length: > 0 } p ? p.ExeNames : Biz switch
+        public string[] ExeNames => Pack is { } pack
+            ? pack.ExeNames
+            : Biz switch
         {
             GameBiz.PunishingGrayRaven or GameBiz.PunishingGrayRavenGlobal or GameBiz.PunishingGrayRavenKorea
                 or GameBiz.PunishingGrayRavenJapan or GameBiz.PunishingGrayRavenTaiwan
@@ -175,6 +182,34 @@ public static class GameRegistry
             GameBiz.WutheringWavesBilibili => "bilibili",
             _ => null,
         };
+    }
+
+    public static string KeyOf(GameEntry? entry, GameBiz biz) => entry?.Key ?? biz.ToString();
+
+    public static GameEntry? FindEntryByKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return null;
+        }
+        GameEntry? entry = FindEntry(key);
+        if (entry is not null)
+        {
+            return entry;
+        }
+        return Enum.TryParse<GameBiz>(key, true, out var biz)
+            ? Games.FirstOrDefault(g => g.Biz == biz && !g.IsExternal)
+            : null;
+    }
+
+    public static string? GetConfiguredExePath(GameEntry? entry)
+    {
+        if (entry?.Pack is { } pack)
+        {
+
+            return !string.IsNullOrWhiteSpace(pack.ExePath) && File.Exists(pack.ExePath) ? pack.ExePath : null;
+        }
+        return entry is null ? null : GetConfiguredExePath(entry.Biz);
     }
 
     public static GameEntry[] Games => _games ??= BuildGames();
@@ -245,24 +280,14 @@ public static class GameRegistry
         return null;
     }
 
-    public record GameGroup(string Game, string IconPath, GameEntry[] Servers);
-
-    public static string WuwaLogoPath => Localization.UiLanguage.Current switch
-    {
-        Localization.UiLanguageKind.Korean => "ms-appx:///Assets/Image/Game/logoWuwa_ko.png",
-        Localization.UiLanguageKind.TraditionalChinese or Localization.UiLanguageKind.Japanese => "ms-appx:///Assets/Image/Game/logoWuwa_zh-Hant.png",
-        Localization.UiLanguageKind.SimplifiedChinese => "ms-appx:///Assets/Image/Game/logoWuwa_zh-Hans.png",
-        _ => "ms-appx:///Assets/Image/Game/logoWuwa_en.png",
-    };
-
-    public static string PgrLogoPath => Localization.UiLanguage.Current switch
-    {
-        Localization.UiLanguageKind.SimplifiedChinese => "ms-appx:///Assets/Image/Game/logoPgr_zh-Hans.png",
-        Localization.UiLanguageKind.TraditionalChinese => "ms-appx:///Assets/Image/Game/logoPgr_zh-Hant.png",
-        Localization.UiLanguageKind.Japanese => "ms-appx:///Assets/Image/Game/logoPgr_ja.png",
-        Localization.UiLanguageKind.Korean => "ms-appx:///Assets/Image/Game/logoPgr_ko.png",
-        _ => "ms-appx:///Assets/Image/Game/logoPgr_en.png",
-    };
+    public record GameGroup(
+        string Game,
+        GameEntry[] Servers,
+        string? PanoramaPath = null,
+        string? CardFrontPath = null,
+        string? CardBackPath = null,
+        string? LogoPath = null,
+        string? Intro = null);
 
     public static GameGroup[] Groups => _groups ??= BuildGroups();
 
@@ -273,13 +298,13 @@ public static class GameRegistry
         var groups = new List<GameGroup>
         {
 
-            new(Localization.Lang.Instance.GameBiz_Wuwa, WuwaLogoPath, new[]
+            new(Localization.Lang.Instance.GameBiz_Wuwa, new[]
             {
                 Games[1],
                 Games[0],
                 Games[2],
             }),
-            new(Localization.Lang.Instance.GameBiz_Pgr, PgrLogoPath, new[]
+            new(Localization.Lang.Instance.GameBiz_Pgr, new[]
             {
                 Games[3],
                 Games[4],
@@ -289,12 +314,36 @@ public static class GameRegistry
             }),
         };
 
-        foreach (GameEntry entry in Games.Where(g => g.IsExternal))
+        foreach (IGrouping<string, GameEntry> byPack in Games.Where(g => g.IsExternal)
+                     .GroupBy(g => string.IsNullOrEmpty(g.Pack!.GroupId) ? g.Pack!.Id : g.Pack!.GroupId))
         {
-            groups.Add(new GameGroup(entry.Name, entry.GameIconPath, new[] { entry }));
+            GameEntry[] servers = byPack.ToArray();
+            GamePack pack = servers[0].Pack!;
+
+            string logo = ResolvePackArt(pack, pack.Assets.Logo)
+                ?? ResolvePackLogo(pack)
+                ?? servers[0].GameIconPath;
+
+            string? poster = pack.ResolveAssetPath(pack.Assets.Poster);
+            string? declaredPano = ResolvePackArt(pack, pack.Assets.Switcher.Panorama);
+            string? declaredFront = ResolvePackArt(pack, pack.Assets.Switcher.CardFront);
+            string? declaredBack = ResolvePackArt(pack, pack.Assets.Switcher.CardBack);
+            string panoPath = declaredPano ?? declaredFront ?? poster ?? logo;
+            string frontPath = declaredFront ?? declaredPano ?? poster ?? logo;
+            groups.Add(new GameGroup(pack.DisplayName, servers, panoPath, frontPath, declaredBack,
+                logo, pack.DisplayIntro));
         }
         return groups.ToArray();
     }
+
+    private static string? ResolvePackArt(GamePack pack, PackArt? art)
+        => art?.PickFor() is { } path && pack.ResolveAssetPath(path) is { } resolved ? resolved : null;
+
+    private static string? ResolvePackLogo(GamePack pack)
+        => pack.ResolveAssetPath("logo.png")
+            ?? pack.ResolveAssetPath("logo.jpg")
+            ?? pack.ResolveAssetPath("logo.jpeg")
+            ?? pack.ResolveAssetPath("logo.webp");
 
     static GameRegistry()
     {

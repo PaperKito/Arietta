@@ -76,6 +76,8 @@ public static class DecoyParentLauncher
             AppConfig.GetLogger("GamePack").LogInformation(
                 "Game started gamePid={Pid} decoyPid={Decoy} exe={Exe}", pid, GetProcessId(hProcess), fullGame);
 
+            Arietta.Helpers.WorkingSet.Trim();
+
             CloseHandle(gameThread);
             WaitForSingleObject(gameProcess, Infinite);
             int exitCode = 0;

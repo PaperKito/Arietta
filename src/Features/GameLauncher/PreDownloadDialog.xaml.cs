@@ -13,15 +13,18 @@ namespace Arietta.Features.GameLauncher;
 [ObservableObject]
 public sealed partial class PreDownloadDialog : ContentDialog
 {
-    public PreDownloadDialog(GameBiz biz, GameUpdateService.GameUpdateState state)
+    public PreDownloadDialog(GameBiz biz, GameUpdateService.GameUpdateState state, string? gameDir = null)
     {
-        _biz = biz;
+
+        _gameDir = gameDir ?? GameUpdateService.GetGameDir(biz);
         _totalBytes = state.TotalBytes;
         _requiredBytes = state.RequiredDiskSpace;
         _stagedBytes = state.PredownloadedBytes;
         TitleText = string.Format(Lang.Instance.GameUpdate_PredownloadTitle, state.TargetVersion);
 
-        TierNameText = state.TierName is null ? "" : GameUpdateService.TierDisplayName(state.TierName);
+        TierNameText = state.TierName is null || string.Equals(state.TierName, "default", StringComparison.OrdinalIgnoreCase)
+            ? ""
+            : GameUpdateService.TierDisplayName(state.TierName);
 
         SizeLabel = _requiredBytes > 0 ? Lang.Instance.GameUpdate_SpaceRequired : Lang.Instance.GameUpdate_PackageSize;
         PackageSizeText = GameUpdateSession.FormatSize(_requiredBytes > 0 ? _requiredBytes : _totalBytes);
@@ -33,7 +36,7 @@ public sealed partial class PreDownloadDialog : ContentDialog
         RefreshSpace();
     }
 
-    private readonly GameBiz _biz;
+    private readonly string? _gameDir;
     private readonly long _totalBytes;
     private readonly long _requiredBytes;
     private readonly long _stagedBytes;
@@ -66,16 +69,16 @@ public sealed partial class PreDownloadDialog : ContentDialog
     {
         string? error = null;
         string available = "--";
-        string? gameDir = GameUpdateService.GetGameDir(_biz);
-        if (gameDir is not null)
+        if (_gameDir is not null)
         {
             try
             {
-                var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(gameDir))!);
+                var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(_gameDir))!);
                 if (drive.IsReady)
                 {
                     available = GameUpdateSession.FormatSize(drive.AvailableFreeSpace);
-                    long budget = Math.Max(0, (_requiredBytes > 0 ? _requiredBytes : _totalBytes) - _stagedBytes);
+                    long budget = Math.Max(0, (_requiredBytes > 0 ? _requiredBytes : _totalBytes) - _stagedBytes
+                        + SpaceCheckDialog.SafetyReserveBytes);
                     if (drive.AvailableFreeSpace < budget)
                     {
                         error = Lang.Instance.InstallGameDialog_InsufficientSpace;

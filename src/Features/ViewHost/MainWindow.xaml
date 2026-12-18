@@ -30,6 +30,19 @@
 
         <welcome:WelcomeOverlay x:Name="WelcomeOverlayHost" Visibility="Collapsed" />
 
+        <Image x:Name="FlipCarryImage"
+               Source="ms-appx:///Assets/Image/bg_default.jpg"
+               Stretch="UniformToFill"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center"
+               RenderTransformOrigin="0.5,0.5"
+               IsHitTestVisible="False"
+               Visibility="Collapsed">
+            <Image.RenderTransform>
+                <ScaleTransform x:Name="FlipCarryScale" />
+            </Image.RenderTransform>
+        </Image>
+
     </Grid>
 
 </mf:WindowEx>

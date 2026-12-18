@@ -179,7 +179,7 @@ internal static class GameAutoSearch
         try
         {
             searchDirs.AddRange(Directory.EnumerateDirectories(dir, "* Game"));
-            searchDirs.AddRange(Directory.EnumerateDirectories(dir, "*游戏*"));
+            searchDirs.AddRange(Directory.EnumerateDirectories(dir, "*\u6e38\u620f*"));
         }
         catch { }
 

@@ -142,7 +142,8 @@ public sealed class GameUpdateDownloader
 
     private string BuildUrl(DownloadChannel channel, GameResourceEntry file)
     {
-        return GameUpdateService.BuildFileUrl(channel.Host, file.FromFolder ?? _fallbackBaseUrl ?? _baseUrl, file.Dest);
+        return file.Url
+            ?? GameUpdateService.BuildFileUrl(channel.Host, file.FromFolder ?? _fallbackBaseUrl ?? _baseUrl, file.Dest);
     }
 
     private void NoteStall(string host)

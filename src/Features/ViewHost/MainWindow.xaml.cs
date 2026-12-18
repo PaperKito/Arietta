@@ -1,6 +1,7 @@
 ﻿using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Animation;
 using Arietta.Frameworks;
 using Arietta.Localization;
 using System;
@@ -27,7 +28,40 @@ public sealed partial class MainWindow : WindowEx
         {
             WelcomeOverlayHost.Visibility = Visibility.Visible;
             WelcomeOverlayHost.PlayEntrance();
+
+            WelcomeOverlayHost.FlipToLauncher += WelcomeOverlay_FlipToLauncher;
+
+            Activated += (_, e) =>
+            {
+                if (e.WindowActivationState != WindowActivationState.Deactivated
+                    && WelcomeOverlayHost.Visibility == Visibility.Visible)
+                {
+                    WelcomeOverlayHost.RestoreWelcomeFocus();
+                }
+            };
         }
+    }
+
+    private void WelcomeOverlay_FlipToLauncher(object? sender, double startScale)
+    {
+        FlipCarryScale.ScaleX = FlipCarryScale.ScaleY = startScale;
+        FlipCarryImage.Visibility = Visibility.Visible;
+
+        var sb = new Storyboard();
+        foreach (string prop in new[] { "ScaleX", "ScaleY" })
+        {
+            var anim = new DoubleAnimation
+            {
+                To = 1,
+                Duration = new Duration(TimeSpan.FromMilliseconds(700)),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            };
+            Storyboard.SetTarget(anim, FlipCarryScale);
+            Storyboard.SetTargetProperty(anim, prop);
+            sb.Children.Add(anim);
+        }
+        sb.Completed += (_, _) => FlipCarryImage.Visibility = Visibility.Collapsed;
+        sb.Begin();
     }
 
 
@@ -42,7 +76,9 @@ public sealed partial class MainWindow : WindowEx
         AppWindow.TitleBar.ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.IconShowOptions = IconShowOptions.ShowIconAndSystemMenu;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
-        CenterInScreen(1200, 676);
+
+        var (windowWidth, windowHeight) = WindowSizeSettings.GetSize(WindowSizeSettings.Current);
+        CenterInScreen(windowWidth, windowHeight);
         AdaptTitleBarButtonColorToActuallTheme();
         SetDragRectangles(new RectInt32(0, 0, 100000, (int)(48 * UIScale)));
 

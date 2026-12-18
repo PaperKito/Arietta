@@ -3,7 +3,6 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Arietta.Core;
 using Arietta.Features.Database;
 using Arietta.Localization;
 using System;
@@ -33,8 +32,7 @@ public sealed partial class PlayTimeStatsDialog : ContentDialog
         this.Unloaded += PlayTimeStatsDialog_Unloaded;
     }
 
-
-    public GameBiz CurrentGameBiz { get; set; }
+    public string CurrentGameKey { get; set; } = string.Empty;
 
 
 
@@ -43,14 +41,43 @@ public sealed partial class PlayTimeStatsDialog : ContentDialog
     {
         try
         {
+            ApplyProportionalSize();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Apply proportional size: {key}", CurrentGameKey);
+        }
+
+        try
+        {
             _playTimeStatsService.ConvertItemToStats();
             LoadPlayTimeStats();
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Load play time stats: GameBiz {biz}", CurrentGameBiz);
+            _logger.LogError(ex, "Load play time stats: {key}", CurrentGameKey);
         }
         _playTimeLoaded = true;
+    }
+
+    private void ApplyProportionalSize()
+    {
+        var size = XamlRoot?.Size ?? new Windows.Foundation.Size(BaseWindowWidth, BaseWindowWidth * 0.5633);
+
+        double scale = size.Width / BaseWindowWidth;
+
+        double heightFit = (size.Height - 96) / BaseContentHeight;
+        if (heightFit > 0)
+        {
+            scale = Math.Min(scale, heightFit);
+        }
+
+        _uiScale = Math.Clamp(scale, MinScale, MaxScale);
+
+        Grid_Host.Width = Math.Round(BaseContentWidth * _uiScale);
+        Grid_Host.Height = Math.Round(BaseContentHeight * _uiScale);
+        Transform_Content.ScaleX = _uiScale;
+        Transform_Content.ScaleY = _uiScale;
     }
 
 
@@ -67,6 +94,16 @@ public sealed partial class PlayTimeStatsDialog : ContentDialog
 
     private bool _playTimeLoaded;
 
+    private const double BaseWindowWidth = 1200;
+
+    private const double BaseContentWidth = 1008;
+    private const double BaseContentHeight = 564;
+
+    private const double MinScale = 0.9;
+    private const double MaxScale = 1.25;
+
+    private double _uiScale = 1.0;
+
     public string BarTotalText { get; set => SetProperty(ref field, value); }
 
     public List<StatCardItem>? StatCards { get; set => SetProperty(ref field, value); }
@@ -81,10 +118,10 @@ public sealed partial class PlayTimeStatsDialog : ContentDialog
 
     private void LoadPlayTimeStats()
     {
-        var biz = CurrentGameBiz;
+        var key = CurrentGameKey;
         try
         {
-            var sessions = _playTimeStatsService.GetPlayTimeInRange(biz, DateTimeOffset.MinValue, DateTimeOffset.Now);
+            var sessions = _playTimeStatsService.GetPlayTimeInRange(key, DateTimeOffset.MinValue, DateTimeOffset.Now);
             long now = DateTimeOffset.Now.ToUnixTimeMilliseconds();
 
             long totalMs = 0;
@@ -135,7 +172,7 @@ public sealed partial class PlayTimeStatsDialog : ContentDialog
 
             string totalTimeText = TimeSpanToString(TimeSpan.FromMilliseconds(totalMs));
             string startUpCountText = totalMs > 0 ? string.Format(Lang.Instance.PlayTimeStatsDialog_Started0Times, sessions.Count) : "";
-            DatabaseService.SetValue($"playtime_total_{biz}", TimeSpan.FromMilliseconds(totalMs));
+            DatabaseService.SetValue($"playtime_total_{key}", TimeSpan.FromMilliseconds(totalMs));
 
             string averageDayTimeText = timePerDay.Count > 0 ? TimeSpanToString(TimeSpan.FromMilliseconds(totalMs / timePerDay.Count)) : "-";
             string playDaysText = timePerDay.Count > 0 ? string.Format(Lang.Instance.PlayTimeStatsDialog_PlayedFor0Days, timePerDay.Count) : "";
@@ -200,17 +237,17 @@ public sealed partial class PlayTimeStatsDialog : ContentDialog
 
             StatCards =
             [
-                new StatCardItem { Title = Lang.Instance.PlayTimeStatsDialog_TotalPlaytime, Value = totalTimeText, SubText = startUpCountText },
-                new StatCardItem { Title = Lang.Instance.PlayTimeStatsDialog_AverageDailyPlaytime, Value = averageDayTimeText, SubText = playDaysText },
-                new StatCardItem { Title = Lang.Instance.PlayTimeStatsDialog_LongestStreak, Value = string.Format(Lang.Instance.PlayTimeStatsDialog_0Days, longestContinuousDays), SubText = longestContinuousDaysText },
-                new StatCardItem { Title = Lang.Instance.PlayTimeStatsDialog_LongestSession, Value = longestRunTimeText, SubText = longestRunStartText },
-                new StatCardItem { Title = Lang.Instance.PlayTimeStatsDialog_LongestDailyPlaytime, Value = maxDayPlayTimeText, SubText = maxDayPlayDateText },
-                new StatCardItem { Title = Lang.Instance.PlayTimeButton_LastStartup, Value = lastPlayDurationText, SubText = lastPlayTimeText },
+                CreateStatCard(Lang.Instance.PlayTimeStatsDialog_TotalPlaytime, totalTimeText, startUpCountText),
+                CreateStatCard(Lang.Instance.PlayTimeStatsDialog_AverageDailyPlaytime, averageDayTimeText, playDaysText),
+                CreateStatCard(Lang.Instance.PlayTimeStatsDialog_LongestStreak, string.Format(Lang.Instance.PlayTimeStatsDialog_0Days, longestContinuousDays), longestContinuousDaysText),
+                CreateStatCard(Lang.Instance.PlayTimeStatsDialog_LongestSession, longestRunTimeText, longestRunStartText),
+                CreateStatCard(Lang.Instance.PlayTimeStatsDialog_LongestDailyPlaytime, maxDayPlayTimeText, maxDayPlayDateText),
+                CreateStatCard(Lang.Instance.PlayTimeButton_LastStartup, lastPlayDurationText, lastPlayTimeText),
             ];
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Load play time stats: GameBiz {biz}", biz);
+            _logger.LogError(ex, "Load play time stats: {key}", key);
         }
 
         try
@@ -219,7 +256,7 @@ public sealed partial class PlayTimeStatsDialog : ContentDialog
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Build bar chart: GameBiz {biz}, range {range}", CurrentGameBiz, Segmented_BarRange.SelectedIndex);
+            _logger.LogError(ex, "Build bar chart: {key}, range {range}", CurrentGameKey, Segmented_BarRange.SelectedIndex);
         }
 
         try
@@ -228,7 +265,7 @@ public sealed partial class PlayTimeStatsDialog : ContentDialog
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Build heatmap: GameBiz {biz}", CurrentGameBiz);
+            _logger.LogError(ex, "Build heatmap: {key}", CurrentGameKey);
         }
 
 
@@ -240,6 +277,13 @@ public sealed partial class PlayTimeStatsDialog : ContentDialog
         }
 
     }
+
+    private static StatCardItem CreateStatCard(string title, string value, string subText) => new()
+    {
+        Title = title,
+        Value = value,
+        SubText = subText,
+    };
 
     private void SetBars(List<BarChartItem> items, long total)
     {
@@ -330,7 +374,7 @@ public sealed partial class PlayTimeStatsDialog : ContentDialog
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Rebuild bar chart: GameBiz {biz}", CurrentGameBiz);
+            _logger.LogError(ex, "Rebuild bar chart: {key}", CurrentGameKey);
         }
     }
 

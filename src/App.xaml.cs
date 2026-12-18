@@ -49,6 +49,8 @@ public partial class App : Application
 
         if (AppConfig.IsPlayTimeHelperProcess)
         {
+
+            Features.GamePacks.GamePackService.Reload();
             _ = RunPlayTimeLoggerAsync();
             return;
         }
@@ -81,31 +83,9 @@ public partial class App : Application
             spaceTimer.Start();
         }
 
-        if (AppConfig.CommandLineArgs.Contains("--fake-whatsnew"))
-        {
-            var whatsNewTimer = new System.Timers.Timer(3000) { AutoReset = false };
-            whatsNewTimer.Elapsed += (_, _) => _uiDispatcherQueue.TryEnqueue(() =>
-            {
-                try
-                {
-                    m_whatsNewWindow = new Features.Setting.UpdateWindow(
-                        new Features.Setting.SelfUpdateInfo(
-                            "1.0.1", "https://github.com/PaperKito/Arietta/releases/tag/v1.0.1",
-                            null, string.Empty, 0, null),
-                        whatsNew: true, fromVersion: "1.0.0");
-                    m_whatsNewWindow.Closed += (_, _) => m_whatsNewWindow = null;
-                    m_whatsNewWindow.Show();
-                    m_whatsNewWindow.BringToFront();
-                }
-                catch (Exception ex)
-                {
-                    AppConfig.GetLogger<App>().LogWarning(ex, "Failed to show fake whats-new window");
-                }
-            });
-            whatsNewTimer.Start();
-        }
-
         _ = Features.KuroBbs.KuroBbsAutoSignService.RunDailyOnceAsync();
+
+        _ = Features.GamePacks.GamePackCommunityAutoSignService.RunDailyOnceAsync();
 
         m_TrayWindow = new Features.ViewHost.SystemTrayWindow();
 
@@ -113,27 +93,31 @@ public partial class App : Application
 
         _ = Features.DynamicBackground.DynamicBackgroundStore.SyncAllAsync(
             Features.ViewHost.MainView.CurrentGameBiz);
+
+        _ = Features.GameSelector.SwitcherArtworkStore.SyncAllAsync();
     }
 
     private static async Task RunPlayTimeLoggerAsync()
     {
         try
         {
+
+            Arietta.Helpers.WorkingSet.Trim();
             string[] cmd = AppConfig.CommandLineArgs;
             int pid = GetIntArgument(cmd, "--pid");
             int anchorPid = GetIntArgument(cmd, "--anchor-pid");
-            string? bizName = GetStringArgument(cmd, "--biz");
-            if (Enum.TryParse<Core.GameBiz>(bizName, true, out var biz))
+            string? key = GetStringArgument(cmd, "--biz");
+            if (!string.IsNullOrWhiteSpace(key))
             {
                 var service = Features.PlayTime.PlayTimeRecordService.Create();
                 if (pid > 0)
                 {
-                    await service.LogPlayTimeAsync(biz, pid);
+                    await service.LogPlayTimeAsync(key, pid);
                 }
                 else
                 {
 
-                    await service.WaitGameProcessAndLogAsync(biz, anchorPid > 0 ? anchorPid : 0);
+                    await service.WaitGameProcessAndLogAsync(key, anchorPid > 0 ? anchorPid : 0);
                 }
             }
         }
@@ -385,6 +369,8 @@ public partial class App : Application
         RaiseMainWindowLater(900);
 
         _ = Features.KuroBbs.KuroBbsAutoSignService.RunDailyOnceAsync();
+
+        _ = Features.GamePacks.GamePackCommunityAutoSignService.RunDailyOnceAsync();
     }
 
     private void RaiseMainWindowLater(int delayMs)
@@ -425,6 +411,7 @@ public partial class App : Application
         try { Features.Gamepad.GamepadController.RestoreGameBarRegistry(); } catch { }
         ExitProcess(0);
     }
+
 
 
     [DllImport("kernel32.dll")]

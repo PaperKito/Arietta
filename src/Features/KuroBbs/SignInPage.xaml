@@ -39,8 +39,11 @@
                  Title="{x:Bind lang:Lang.Instance.RolePage_NoAccount, Mode=OneWay}"
                  Message="{x:Bind lang:Lang.Instance.RolePage_NoAccountDesc, Mode=OneWay}" />
 
-        <ScrollViewer x:Name="ScrollViewer_Content" Grid.Row="1" Padding="0,0,16,16">
-            <StackPanel Spacing="16" MaxWidth="1000" HorizontalAlignment="Left">
+        <ScrollViewer x:Name="ScrollViewer_Content"
+                      Grid.Row="1"
+                      Padding="0,0,16,16"
+                      Style="{StaticResource PageContentScrollViewerStyle}">
+            <StackPanel Spacing="16" HorizontalAlignment="Stretch">
 
                 <Border Padding="16" CornerRadius="8"
                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -83,7 +86,11 @@
                             </StackPanel>
                         </Grid>
 
-                        <GridView x:Name="GridView_Goods" SelectionMode="None" IsItemClickEnabled="False">
+                        <GridView x:Name="GridView_Goods"
+                                  SelectionMode="None"
+                                  IsItemClickEnabled="False"
+                                  ScrollViewer.HorizontalScrollMode="Disabled"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                             <GridView.ItemTemplate>
                                 <DataTemplate>
                                     <Grid Width="84" Height="100"

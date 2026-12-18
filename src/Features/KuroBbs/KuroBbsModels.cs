@@ -210,5 +210,14 @@ public sealed class KuroLoginResult
     public string Token { get; init; } = "";
     public string Did { get; init; } = "";
 
+    public string UserName { get; init; } = "";
+
     public string HeadPhotoUrl { get; init; } = "";
+}
+
+public sealed class KuroUserInfo
+{
+    [JsonPropertyName("userId")] public string UserId { get; set; } = "";
+    [JsonPropertyName("userName")] public string UserName { get; set; } = "";
+    [JsonPropertyName("headUrl")] public string HeadUrl { get; set; } = "";
 }

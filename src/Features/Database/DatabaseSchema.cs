@@ -24,9 +24,10 @@ internal static class DatabaseSchema
         public const string CombatRecord = "CombatRecord";
         public const string ResourceRecord = "ResourceRecord";
         public const string TowerFloorRecord = "TowerFloorRecord";
+        public const string PackData = "PackData";
     }
 
-    public static readonly IReadOnlyList<string> Migrations = [Sql_v1, Sql_v2, Sql_v3, Sql_v4, Sql_v5, Sql_v6];
+    public static readonly IReadOnlyList<string> Migrations = [Sql_v1, Sql_v2, Sql_v3, Sql_v4, Sql_v5, Sql_v6, Sql_v7, Sql_v8];
 
     private const string Sql_v1 = """
         BEGIN TRANSACTION;
@@ -198,6 +199,51 @@ internal static class DatabaseSchema
         CREATE INDEX IF NOT EXISTS IX_TowerFloorRecord_Mode_Role ON TowerFloorRecord (Mode, RoleId);
 
         PRAGMA USER_VERSION = 6;
+        COMMIT TRANSACTION;
+        """;
+
+    private const string Sql_v7 = """
+        BEGIN TRANSACTION;
+
+        UPDATE OR IGNORE PlayTimeItem SET GameBiz = CASE GameBiz
+            WHEN '0'   THEN 'WutheringWaves'
+            WHEN '1'   THEN 'WutheringWavesGlobal'
+            WHEN '2'   THEN 'WutheringWavesBilibili'
+            WHEN '3'   THEN 'PunishingGrayRaven'
+            WHEN '4'   THEN 'PunishingGrayRavenGlobal'
+            WHEN '5'   THEN 'PunishingGrayRavenKorea'
+            WHEN '6'   THEN 'PunishingGrayRavenJapan'
+            WHEN '7'   THEN 'PunishingGrayRavenTaiwan'
+            ELSE GameBiz END;
+
+        UPDATE OR IGNORE PlayTimeStats SET GameBiz = CASE GameBiz
+            WHEN '0'   THEN 'WutheringWaves'
+            WHEN '1'   THEN 'WutheringWavesGlobal'
+            WHEN '2'   THEN 'WutheringWavesBilibili'
+            WHEN '3'   THEN 'PunishingGrayRaven'
+            WHEN '4'   THEN 'PunishingGrayRavenGlobal'
+            WHEN '5'   THEN 'PunishingGrayRavenKorea'
+            WHEN '6'   THEN 'PunishingGrayRavenJapan'
+            WHEN '7'   THEN 'PunishingGrayRavenTaiwan'
+            ELSE GameBiz END;
+
+        PRAGMA USER_VERSION = 7;
+        COMMIT TRANSACTION;
+        """;
+
+    private const string Sql_v8 = """
+        BEGIN TRANSACTION;
+
+        CREATE TABLE IF NOT EXISTS PackData
+        (
+            PackId     TEXT NOT NULL,
+            Name       TEXT NOT NULL,
+            Content    BLOB,
+            UpdateTime INTEGER NOT NULL,
+            PRIMARY KEY (PackId, Name)
+        );
+
+        PRAGMA USER_VERSION = 8;
         COMMIT TRANSACTION;
         """;
 }

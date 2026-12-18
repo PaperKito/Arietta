@@ -2,6 +2,7 @@
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Arietta.Core;
+using GameEntry = Arietta.Core.GameRegistry.GameEntry;
 using Arietta.Localization;
 using System;
 using System.Collections.Generic;
@@ -10,6 +11,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
+using Windows.UI;
 
 namespace Arietta.Features.Background;
 
@@ -37,6 +39,8 @@ public sealed class BackgroundItem
     public string PlaceholderGlyph => IsVideo ? "\uE768" : "\uE91B";
 
     public string? FilePath { get; set; }
+
+    public Color? DeclaredAccent { get; set; }
 
     public BackgroundKind Kind { get; set; }
 
@@ -81,7 +85,9 @@ public static class BackgroundGallery
 
     public static string GetFolder(GameBiz biz) => Path.Combine(AppConfig.BackgroundFolder, biz.ToString());
 
-    public static List<BackgroundItem> GetItems(GameBiz biz)
+    public const string PackBackgroundId = "pack_background";
+
+    public static List<BackgroundItem> GetItems(GameBiz biz, GameEntry? entry = null)
     {
         var items = new List<BackgroundItem>();
 
@@ -138,9 +144,9 @@ public static class BackgroundGallery
         return items;
     }
 
-    public static BackgroundItem? Resolve(GameBiz biz)
+    public static BackgroundItem? Resolve(GameBiz biz, GameEntry? entry = null)
     {
-        var items = GetItems(biz);
+        var items = GetItems(biz, entry);
         string? id = GetSelectedId(biz);
         if (id is { Length: > 0 })
         {
@@ -169,7 +175,24 @@ public static class BackgroundGallery
             }
         }
 
-        return items.FirstOrDefault(x => x.Id == OfficialId);
+        return items.FirstOrDefault(x => x.Id == OfficialId) ?? PackBackgroundFallback(entry);
+    }
+
+    private static BackgroundItem? PackBackgroundFallback(GameEntry? entry)
+    {
+        if (entry?.Pack is not { } pack
+            || pack.ResolveAssetPath(pack.Assets.Background) is not { } packBgPath)
+        {
+            return null;
+        }
+        return new BackgroundItem
+        {
+            Id = PackBackgroundId,
+            FilePath = packBgPath,
+            DeclaredAccent = AccentColorHelper.ParseColor(pack.Assets.AccentColor),
+            Kind = IsVideoPath(packBgPath) ? BackgroundKind.Video : BackgroundKind.Image,
+            IsOfficial = true,
+        };
     }
 
     public static string? GetSelectedId(GameBiz biz)
@@ -246,11 +269,10 @@ public static class BackgroundGallery
         return GameBiz.WutheringWaves;
     }
 
-    private static ImageSource? BuildThumbnail(string? path)
+    private static ImageSource? BuildThumbnail(string? path, int decodeWidth = 232)
     {
         try
         {
-            const int decodeWidth = 232;
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             {
                 return null;
@@ -276,6 +298,9 @@ public static class BackgroundGallery
             return null;
         }
     }
+
+    public static ImageSource? GetPreview(string? path, int decodeWidth = 800)
+        => BuildThumbnail(path, decodeWidth);
 
     private static string VideoThumbnailCachePath(string videoPath)
     {

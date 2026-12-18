@@ -43,7 +43,7 @@
                           Tapped="Grid_Avatar_Tapped">
                         <Border Name="Border_Avatar"
                                 Margin="6"
-                                Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                Background="Transparent"
                                 CornerRadius="100">
                             <Grid>
                                 <Image x:Name="Image_Avatar"
@@ -148,12 +148,13 @@
                                                         <ColumnDefinition />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
+
                                                     <Border Grid.Column="0"
-                                                            Width="32"
-                                                            Height="32"
+                                                            Width="40"
+                                                            Height="40"
                                                             Margin="0,0,8,0"
                                                             VerticalAlignment="Center"
-                                                            Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                                            Background="Transparent"
                                                             CornerRadius="100">
                                                         <Image Source="{Binding AvatarSource}" Stretch="UniformToFill" />
                                                     </Border>
@@ -501,18 +502,6 @@
                     <NavigationViewItem.Content>
                         <TextBlock VerticalAlignment="Center" Text="{x:Bind lang:Lang.Instance.KuroBbs_Settings, Mode=OneWay}" />
                     </NavigationViewItem.Content>
-                    <FlyoutBase.AttachedFlyout>
-                        <Flyout Placement="Top">
-                            <StackPanel MinWidth="220" Spacing="8">
-                                <TextBlock FontSize="16" Text="{x:Bind lang:Lang.Instance.KuroBbs_Settings, Mode=OneWay}" />
-                                <ToggleSwitch x:Name="Toggle_KuroCommunitySign"
-                                              HorizontalAlignment="Left"
-                                              OffContent="{x:Bind lang:Lang.Instance.SettingPage_KuroCommunitySign, Mode=OneWay}"
-                                              OnContent="{x:Bind lang:Lang.Instance.SettingPage_KuroCommunitySign, Mode=OneWay}"
-                                              Toggled="Toggle_KuroCommunitySign_Toggled" />
-                            </StackPanel>
-                        </Flyout>
-                    </FlyoutBase.AttachedFlyout>
                 </NavigationViewItem>
             </NavigationView.PaneFooter>
 

@@ -65,6 +65,7 @@ internal static class GachaNameTableData
         new(21050044, "Jinzhou Keeper", "今州守望", "今州守望", "Jinzhou Keeper", "今州の衛士", "금주의 수호", "Gardien de Jinzhou", "Guardián de Jinzhou", "Guardiões de Jinzhou", "Jinzhou Keeper"),
         new(21010056, "Kumokiri", "昙切", "曇切", "Kumokiri", "曇斬", "쿠모키리", "Kumokiri", "Kumokiri", "Kumokiri", "Kumokiri"),
         new(21050066, "Lethean Elegy", "幽冥的忘忧章", "幽冥的忘憂章", "Lethean Elegy", "幽冥の忘憂曲", "잊혀진 피안의 슬픈 악장", "Lethean Elegy", "Elegía letea", "Lamento do Ocaso", "Lethean Elegy"),
+        new(1512, "Lily", "莉莉", "莉莉", "Lily", "リリー", "릴리", "", "", "", ""),
         new(1104, "Lingyang", "凌阳", "凌陽", "Lingyang", "凌陽", "능양", "Lingyang", "Lingyang", "Lingyang", "หลิงหยาง"),
         new(1109, "Lucilla", "洛瑟菈", "洛瑟菈", "Lucilla", "ルシラー", "루실라", "Lucilla", "Lucilla", "Lucilla", "Lucilla"),
         new(1504, "Lumi", "灯灯", "燈燈", "Lumi", "灯灯", "루미", "Lumi", "Lumi", "Lumi", "ลูมิ"),

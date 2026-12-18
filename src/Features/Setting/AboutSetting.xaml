@@ -12,7 +12,7 @@
     <ScrollViewer HorizontalScrollMode="Disabled"
                   HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="1000" HorizontalAlignment="Left">
+        <StackPanel Padding="0,0,24,24">
 
             <TextBlock FontSize="24"
                        FontWeight="Bold"

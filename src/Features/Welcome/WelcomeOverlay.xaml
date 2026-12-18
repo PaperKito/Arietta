@@ -1,4 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8" ?>
+
 <UserControl x:Class="Arietta.Features.Welcome.WelcomeOverlay"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -8,93 +9,238 @@
              x:DefaultBindMode="OneWay"
              mc:Ignorable="d">
 
-    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+    <Grid x:Name="Root"
+          IsTabStop="True"
+          Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+          Tapped="Root_Tapped"
+          PointerWheelChanged="Root_PointerWheelChanged"
+          PointerPressed="Root_PointerPressed"
+          PointerMoved="Root_PointerMoved"
+          PointerReleased="Root_PointerReleased"
+          PointerCanceled="Root_PointerCanceled">
 
-        <Image HorizontalAlignment="Center"
-               VerticalAlignment="Center"
-               Source="ms-appx:///Assets/Image/bg_default.jpg"
-               Stretch="UniformToFill" />
+        <Grid.Resources>
 
-        <Border>
+            <ImageBrush x:Key="FragmentImageBrush"
+                        ImageSource="ms-appx:///Assets/Image/bg_default.jpg"
+                        Stretch="UniformToFill" AlignmentX="Center" AlignmentY="Center" />
+        </Grid.Resources>
+
+        <Grid x:Name="Slide1" IsHitTestVisible="False">
+
+            <Grid x:Name="ImageBox1"
+                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="Box1Scale" />
+                        <TranslateTransform x:Name="Box1Translate" />
+                    </TransformGroup>
+                </Grid.RenderTransform>
+
+                <Image x:Name="BgImage2"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Source="ms-appx:///Assets/Image/bg_default.jpg"
+                       Stretch="UniformToFill" IsHitTestVisible="False"
+                       RenderTransformOrigin="0.5,0.5">
+                    <Image.RenderTransform>
+                        <ScaleTransform x:Name="Bg2Scale" />
+                    </Image.RenderTransform>
+                </Image>
+
+                <Grid x:Name="FragmentLayer2" IsHitTestVisible="False"
+                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                      RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="Fragments2Scale" />
+                        <TranslateTransform x:Name="Fragments2Translate" />
+                    </TransformGroup>
+                </Grid.RenderTransform>
+                <Grid x:Name="Frag2L1" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="Frag2L1Scale"/><TranslateTransform x:Name="Frag2L1Translate"/></TransformGroup></Grid.RenderTransform>
+                    <Path x:Name="Frag2L1Shape" Stretch="None" Fill="{StaticResource FragmentImageBrush}" IsHitTestVisible="False" />
+                    <Path x:Name="Frag2L1Edge" Stretch="None" Stroke="#40FFFFFF" StrokeThickness="1" IsHitTestVisible="False" />
+                </Grid>
+                <Grid x:Name="Frag2L2" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="Frag2L2Scale"/><TranslateTransform x:Name="Frag2L2Translate"/></TransformGroup></Grid.RenderTransform>
+                    <Path x:Name="Frag2L2Shape" Stretch="None" Fill="{StaticResource FragmentImageBrush}" IsHitTestVisible="False" />
+                    <Path x:Name="Frag2L2Edge" Stretch="None" Stroke="#40FFFFFF" StrokeThickness="1" IsHitTestVisible="False" />
+                </Grid>
+                <Grid x:Name="Frag2L3" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="Frag2L3Scale"/><TranslateTransform x:Name="Frag2L3Translate"/></TransformGroup></Grid.RenderTransform>
+                    <Path x:Name="Frag2L3Shape" Stretch="None" Fill="{StaticResource FragmentImageBrush}" IsHitTestVisible="False" />
+                    <Path x:Name="Frag2L3Edge" Stretch="None" Stroke="#40FFFFFF" StrokeThickness="1" IsHitTestVisible="False" />
+                </Grid>
+                <Grid x:Name="Frag2R1" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="Frag2R1Scale"/><TranslateTransform x:Name="Frag2R1Translate"/></TransformGroup></Grid.RenderTransform>
+                    <Path x:Name="Frag2R1Shape" Stretch="None" Fill="{StaticResource FragmentImageBrush}" IsHitTestVisible="False" />
+                    <Path x:Name="Frag2R1Edge" Stretch="None" Stroke="#40FFFFFF" StrokeThickness="1" IsHitTestVisible="False" />
+                </Grid>
+                <Grid x:Name="Frag2R2" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="Frag2R2Scale"/><TranslateTransform x:Name="Frag2R2Translate"/></TransformGroup></Grid.RenderTransform>
+                    <Path x:Name="Frag2R2Shape" Stretch="None" Fill="{StaticResource FragmentImageBrush}" IsHitTestVisible="False" />
+                    <Path x:Name="Frag2R2Edge" Stretch="None" Stroke="#40FFFFFF" StrokeThickness="1" IsHitTestVisible="False" />
+                </Grid>
+                <Grid x:Name="Frag2R3" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="Frag2R3Scale"/><TranslateTransform x:Name="Frag2R3Translate"/></TransformGroup></Grid.RenderTransform>
+                    <Path x:Name="Frag2R3Shape" Stretch="None" Fill="{StaticResource FragmentImageBrush}" IsHitTestVisible="False" />
+                    <Path x:Name="Frag2R3Edge" Stretch="None" Stroke="#40FFFFFF" StrokeThickness="1" IsHitTestVisible="False" />
+                </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <Border IsHitTestVisible="False">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                    <GradientStop Color="#8A000000" Offset="0" />
-                    <GradientStop Color="#6B000000" Offset="0.32" />
-                    <GradientStop Color="#2E000000" Offset="0.66" />
-                    <GradientStop Color="#14000000" Offset="1" />
+                    <GradientStop Color="#8C080A0F" Offset="0" />
+                    <GradientStop Color="#38080A0F" Offset="0.42" />
+                    <GradientStop Color="#00080A0F" Offset="0.70" />
                 </LinearGradientBrush>
             </Border.Background>
         </Border>
 
-        <StackPanel x:Name="ContentPanel"
-                    MaxWidth="640"
-                    Margin="52,64,0,0"
-                    HorizontalAlignment="Left"
-                    VerticalAlignment="Top"
-                    Spacing="12">
+            <StackPanel x:Name="PageTwo"
+                        MaxWidth="640" Margin="52,64,0,0"
+                        HorizontalAlignment="Left" VerticalAlignment="Top"
+                        Visibility="Collapsed" Spacing="12"
+                        RenderTransformOrigin="0.5,0.5">
+                <StackPanel.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="InfoScale" />
+                        <TranslateTransform x:Name="InfoContentOffset" />
+                    </TransformGroup>
+                </StackPanel.RenderTransform>
 
-            <TextBlock FontSize="28"
-                       FontWeight="SemiBold"
-                       Text="{x:Bind lang:Lang.Instance.Welcome_Title}" />
+                <TextBlock FontSize="28" FontWeight="SemiBold" Foreground="White"
+                           Text="{x:Bind lang:Lang.Instance.Welcome_Title}" />
+                <TextBlock FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="{x:Bind lang:Lang.Instance.Welcome_Desc}" TextWrapping="Wrap" />
+                <TextBlock FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="{x:Bind lang:Lang.Instance.Welcome_DataFolderDesc}" TextWrapping="Wrap" />
 
-            <TextBlock FontSize="14"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="{x:Bind lang:Lang.Instance.Welcome_Desc}" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon FontSize="16" Glyph="&#xE8B7;" />
+                    <TextBlock FontSize="14" Text="{x:Bind DataFolderText}" />
+                </StackPanel>
 
-            <TextBlock FontSize="14"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="{x:Bind lang:Lang.Instance.Welcome_DataFolderDesc}" TextWrapping="Wrap" />
+                <TextBlock Margin="0,12,0,0" FontSize="14"
+                           Text="{x:Bind lang:Lang.Instance.Welcome_EnvCheckIntro}" />
 
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <FontIcon FontSize="16" Glyph="&#xE8B7;" />
-                <TextBlock FontSize="14" Text="{x:Bind DataFolderText}" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <FontIcon FontSize="16" Glyph="&#xE774;" />
+                    <TextBlock FontSize="14" Text="{x:Bind lang:Lang.Instance.Welcome_WebView2}" />
+                    <TextBlock FontSize="14" Foreground="{x:Bind WebView2Brush}" Text="{x:Bind WebView2Text}" />
+                </StackPanel>
+
+                <TextBlock Margin="0,12,0,0" FontSize="14"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="{x:Bind lang:Lang.Instance.Welcome_SuggestIntro}" />
+
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock FontSize="14">
+                        <Hyperlink Foreground="{x:Bind TransparencyBrush}" Click="OpenTransparencySettings">
+                            <Run Text="{x:Bind lang:Lang.Instance.Welcome_Transparency}" />
+                        </Hyperlink>
+                    </TextBlock>
+                    <TextBlock FontSize="14">
+                        <Hyperlink Foreground="{x:Bind AnimationBrush}" Click="OpenAnimationSettings">
+                            <Run Text="{x:Bind lang:Lang.Instance.Welcome_Animation}" />
+                        </Hyperlink>
+                    </TextBlock>
+                </StackPanel>
+
+                <TextBlock Margin="0,12,0,0" FontSize="14"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="{x:Bind lang:Lang.Instance.Welcome_Footer}" TextWrapping="Wrap" />
             </StackPanel>
 
-            <TextBlock Margin="0,12,0,0"
-                       FontSize="14"
-                       Text="{x:Bind lang:Lang.Instance.Welcome_EnvCheckIntro}" />
+        <Grid x:Name="Slide0" IsHitTestVisible="False">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="Slide0X" />
+            </Grid.RenderTransform>
 
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <FontIcon FontSize="16" Glyph="&#xE774;" />
-                <TextBlock FontSize="14" Text="{x:Bind lang:Lang.Instance.Welcome_WebView2}" />
-                <TextBlock FontSize="14" Foreground="{x:Bind WebView2Brush}" Text="{x:Bind WebView2Text}" />
-            </StackPanel>
+            <Grid x:Name="ImageBox0"
+                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="Box0Scale" />
+                        <TranslateTransform x:Name="Box0Translate" />
+                    </TransformGroup>
+                </Grid.RenderTransform>
 
-            <TextBlock Margin="0,12,0,0"
-                       FontSize="14"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="{x:Bind lang:Lang.Instance.Welcome_SuggestIntro}" />
+                <Image x:Name="BgImage"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Source="ms-appx:///Assets/Image/bg_default.jpg"
+                       Stretch="UniformToFill" IsHitTestVisible="False"
+                       RenderTransformOrigin="0.5,0.5">
+                    <Image.RenderTransform>
+                        <ScaleTransform x:Name="BgScale" />
+                    </Image.RenderTransform>
+                </Image>
 
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <TextBlock FontSize="14">
-                    <Hyperlink Foreground="{x:Bind TransparencyBrush}" Click="OpenVisualEffectsSettings">
-                        <Run Text="{x:Bind lang:Lang.Instance.Welcome_Transparency}" />
-                    </Hyperlink>
+            <Grid x:Name="FragmentLayer" IsHitTestVisible="False"
+                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="FragmentsScale" />
+                        <TranslateTransform x:Name="FragmentsTranslate" />
+                    </TransformGroup>
+                </Grid.RenderTransform>
+                <Grid x:Name="FragL1" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="FragL1Scale"/><TranslateTransform x:Name="FragL1Translate"/></TransformGroup></Grid.RenderTransform>
+                    <Path x:Name="FragL1Shape" Stretch="None" Fill="{StaticResource FragmentImageBrush}" IsHitTestVisible="False" />
+                    <Path x:Name="FragL1Edge" Stretch="None" Stroke="#40FFFFFF" StrokeThickness="1" IsHitTestVisible="False" />
+                </Grid>
+                <Grid x:Name="FragL2" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="FragL2Scale"/><TranslateTransform x:Name="FragL2Translate"/></TransformGroup></Grid.RenderTransform>
+                    <Path x:Name="FragL2Shape" Stretch="None" Fill="{StaticResource FragmentImageBrush}" IsHitTestVisible="False" />
+                    <Path x:Name="FragL2Edge" Stretch="None" Stroke="#40FFFFFF" StrokeThickness="1" IsHitTestVisible="False" />
+                </Grid>
+                <Grid x:Name="FragL3" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="FragL3Scale"/><TranslateTransform x:Name="FragL3Translate"/></TransformGroup></Grid.RenderTransform>
+                    <Path x:Name="FragL3Shape" Stretch="None" Fill="{StaticResource FragmentImageBrush}" IsHitTestVisible="False" />
+                    <Path x:Name="FragL3Edge" Stretch="None" Stroke="#40FFFFFF" StrokeThickness="1" IsHitTestVisible="False" />
+                </Grid>
+                <Grid x:Name="FragR1" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="FragR1Scale"/><TranslateTransform x:Name="FragR1Translate"/></TransformGroup></Grid.RenderTransform>
+                    <Path x:Name="FragR1Shape" Stretch="None" Fill="{StaticResource FragmentImageBrush}" IsHitTestVisible="False" />
+                    <Path x:Name="FragR1Edge" Stretch="None" Stroke="#40FFFFFF" StrokeThickness="1" IsHitTestVisible="False" />
+                </Grid>
+                <Grid x:Name="FragR2" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="FragR2Scale"/><TranslateTransform x:Name="FragR2Translate"/></TransformGroup></Grid.RenderTransform>
+                    <Path x:Name="FragR2Shape" Stretch="None" Fill="{StaticResource FragmentImageBrush}" IsHitTestVisible="False" />
+                    <Path x:Name="FragR2Edge" Stretch="None" Stroke="#40FFFFFF" StrokeThickness="1" IsHitTestVisible="False" />
+                </Grid>
+                <Grid x:Name="FragR3" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="FragR3Scale"/><TranslateTransform x:Name="FragR3Translate"/></TransformGroup></Grid.RenderTransform>
+                    <Path x:Name="FragR3Shape" Stretch="None" Fill="{StaticResource FragmentImageBrush}" IsHitTestVisible="False" />
+                    <Path x:Name="FragR3Edge" Stretch="None" Stroke="#40FFFFFF" StrokeThickness="1" IsHitTestVisible="False" />
+                </Grid>
+                </Grid>
+            </Grid>
+
+            <Grid x:Name="PageOne" IsHitTestVisible="False">
+                <TextBlock x:Name="WelcomeTitle"
+                           Text="欢迎来到Arietta"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           FontSize="56" FontWeight="Bold" Foreground="White"
+                           TextAlignment="Center" TextWrapping="Wrap"
+                           Opacity="0" RenderTransformOrigin="0.5,0.5">
+                    <TextBlock.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="TitleScale" />
+                            <TranslateTransform x:Name="TitleContentOffset" />
+
+                            <TranslateTransform x:Name="TitleRise" />
+                        </TransformGroup>
+                    </TextBlock.RenderTransform>
                 </TextBlock>
-                <TextBlock FontSize="14">
-                    <Hyperlink Foreground="{x:Bind AnimationBrush}" Click="OpenVisualEffectsSettings">
-                        <Run Text="{x:Bind lang:Lang.Instance.Welcome_Animation}" />
-                    </Hyperlink>
-                </TextBlock>
-            </StackPanel>
+            </Grid>
+        </Grid>
 
-            <TextBlock Margin="0,12,0,0"
-                       FontSize="14"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       Text="{x:Bind lang:Lang.Instance.Welcome_Footer}" TextWrapping="Wrap" />
-        </StackPanel>
-
-        <Button x:Name="StartButton"
-                Margin="0,0,52,52"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Bottom"
-                Height="44"
-                MinWidth="180"
-                CornerRadius="22"
-                FontSize="15"
-                Command="{x:Bind StartCommand}"
-                Content="{x:Bind lang:Lang.Instance.Welcome_Start}"
-                Style="{ThemeResource AccentButtonStyle}" />
     </Grid>
-
 </UserControl>

@@ -7,6 +7,7 @@ using Arietta.Core;
 using Arietta.Features.Background;
 using Arietta.Features.DynamicBackground;
 using Arietta.Features.GameLauncher.GameUpdate;
+using Arietta.Features.GamePacks;
 using Arietta.Features.PlayTime;
 using Arietta.Frameworks;
 using Arietta.Helpers;
@@ -68,11 +69,31 @@ public sealed partial class LauncherPage : PageBase
 
     public GameBiz CurrentGameBiz { get; private set => SetProperty(ref field, value); } = ViewHost.MainView.CurrentGameBiz;
 
+    public string CurrentGameKey { get; private set => SetProperty(ref field, value); }
+        = GameRegistry.KeyOf(ViewHost.MainView.CurrentGameEntry, ViewHost.MainView.CurrentGameBiz);
+
+    public GamePack? CurrentPack { get; private set => SetProperty(ref field, value); } = ViewHost.MainView.CurrentGameEntry?.Pack;
+
     private GameUpdateService.GameUpdateState? _updateState;
 
     private bool _checkingUpdate;
 
-    private bool _updateBusy => GameUpdateSession.Current.IsActiveFor(CurrentGameBiz);
+    private bool _updateBusy => IsSessionActiveForCurrentEntry;
+
+    private bool IsSessionActiveForCurrentEntry
+    {
+        get
+        {
+            var session = GameUpdateSession.Current;
+            if (!session.IsBusy)
+            {
+                return false;
+            }
+            return CurrentGameKey != CurrentGameBiz.ToString()
+                ? session.IsActiveFor(CurrentGameKey)
+                : session.IsActiveFor(CurrentGameBiz);
+        }
+    }
 
     private static bool IsExternalGame => ViewHost.MainView.CurrentGameEntry?.IsExternal == true;
 
@@ -94,32 +115,36 @@ public sealed partial class LauncherPage : PageBase
     private void MainView_GameChanged(object? sender, GameBiz biz)
     {
         CurrentGameBiz = biz;
+        CurrentPack = ViewHost.MainView.CurrentGameEntry?.Pack;
+        CurrentGameKey = GameRegistry.KeyOf(ViewHost.MainView.CurrentGameEntry, biz);
         RunningGameInfo = null;
 
-        if (GameState is GameState.GameIsRunning && _runningBiz is not null && _runningBiz != biz)
+        if (GameState is GameState.GameIsRunning && _runningKey is not null && _runningKey != CurrentGameKey)
         {
             StopRunningState();
         }
 
         InitializeMainButtonState();
         ApplyPackMode();
+
+        BannerAndPost.CurrentGameBiz = biz;
+        BannerAndPost.CurrentPack = ViewHost.MainView.CurrentGameEntry?.Pack;
+        _ = BannerAndPost.ReloadAsync();
+
+        EnterRunningStateIfGameRunning(biz);
+        Button_PlayTime.Reload();
         if (!IsExternalGame)
         {
-            EnterRunningStateIfGameRunning(biz);
-            Button_PlayTime.Reload();
             GameAccountSwitcher.UpdateAccounts();
             RefreshBriefingIcon();
 
             TryPrefetchBriefing();
-
-            BannerAndPost.CurrentGameBiz = biz;
-            _ = BannerAndPost.ReloadAsync();
         }
         InitializeBackgroundSwitcher();
         _ = RefreshUpdateStateAsync();
     }
 
-    private void LaunchPackGame()
+    private Features.GamePacks.GamePackLauncher.LaunchResult? LaunchPackGame()
     {
         try
         {
@@ -128,17 +153,20 @@ public sealed partial class LauncherPage : PageBase
             if (pack is null)
             {
                 InAppToast.MainWindow?.Error(Lang.Instance.LauncherPage_StartGame);
-                return;
+                return null;
             }
-            string? error = Features.GamePacks.GamePackLauncher.Launch(pack);
-            if (error is not null)
+            var result = Features.GamePacks.GamePackLauncher.Launch(pack);
+            if (result.Error is { } error)
             {
                 InAppToast.MainWindow?.Error(error);
+                return null;
             }
+            return result;
         }
         catch (Exception ex)
         {
             InAppToast.MainWindow?.Error(ex, Lang.Instance.LauncherPage_StartGame);
+            return null;
         }
     }
 
@@ -173,17 +201,16 @@ public sealed partial class LauncherPage : PageBase
         Visibility vis = external ? Visibility.Collapsed : Visibility.Visible;
         try
         {
-            GameAccountSwitcher.Visibility = vis;
+
+            GameAccountSwitcher.Visibility = external && CurrentPack?.Capabilities.Accounts != true
+                ? Visibility.Collapsed : Visibility.Visible;
             Button_DailyBriefing.Visibility = vis;
-            BannerAndPost.Visibility = vis;
-            Button_PlayTime.Visibility = vis;
+
+            Button_PlayTime.Visibility = Visibility.Visible;
 
             if (external)
             {
-                Button_PreDownload.Visibility = Visibility.Collapsed;
                 Popup_PreDownloadProgress.IsOpen = false;
-
-                Button_StartGame.GameCommand = StartGameCommand;
             }
         }
         catch { }
@@ -195,16 +222,30 @@ public sealed partial class LauncherPage : PageBase
     {
         if (IsExternalGame)
         {
-            LaunchPackGame();
+
+            if (LaunchPackGame() is not { } launched)
+            {
+                return;
+            }
+            string packKey = CurrentGameKey;
+            if (launched.AnchorPid > 0)
+            {
+                GameLaunchAnchor.Set(packKey, launched.AnchorPid);
+            }
+            EnterRunningState(CurrentGameBiz, packKey);
+            StartPackPlayTimeRecording(packKey, launched.GamePid, launched.AnchorPid);
+            ApplyAfterLaunchWindowAction();
             return;
         }
 
-        if (GameUpdateSession.Current.IsRepair || GameUpdateSession.Current.IsActiveFor(CurrentGameBiz))
+        if (GameUpdateSession.Current.IsRepair || IsSessionActiveForCurrentEntry)
         {
             return;
         }
 
         var biz = CurrentGameBiz;
+
+        string key = GameRegistry.KeyOf(ViewHost.MainView.CurrentGameEntry, biz);
 
         bool isGameExe = false;
         string? exe = GameRegistry.GetEnabledThirdPartyToolPath(biz);
@@ -228,17 +269,17 @@ public sealed partial class LauncherPage : PageBase
             if (process != null)
             {
 
-                GameLaunchAnchor.Set(biz, process.Id);
+                GameLaunchAnchor.Set(key, process.Id);
                 MonitorGameProcess(process, () =>
                 {
 
                     GameProcessMonitor.NotifyProcessExited(biz);
                 });
 
-                EnterRunningState(biz);
+                EnterRunningState(biz, key);
 
                 GameProcessMonitor.SetRunning(biz, true);
-                StartPlayTimeRecording(process);
+                StartPlayTimeRecording(key, process);
 
                 ApplyAfterLaunchWindowAction();
             }
@@ -302,7 +343,7 @@ public sealed partial class LauncherPage : PageBase
         {
 
             var session = GameUpdateSession.Current;
-            if (session.IsActiveFor(CurrentGameBiz) && session.Kind == GameUpdateService.UpdateKind.Predownload)
+            if (IsSessionActiveForCurrentEntry && session.Kind == GameUpdateService.UpdateKind.Predownload)
             {
                 session.Cancel();
             }
@@ -412,9 +453,9 @@ public sealed partial class LauncherPage : PageBase
     {
         try
         {
-            List<BackgroundItem> items = BackgroundGallery.GetItems(CurrentGameBiz);
+            List<BackgroundItem> items = BackgroundGallery.GetItems(CurrentGameBiz, ViewHost.MainView.CurrentGameEntry);
             BackgroundImages = items;
-            var current = BackgroundGallery.Resolve(CurrentGameBiz);
+            var current = BackgroundGallery.Resolve(CurrentGameBiz, ViewHost.MainView.CurrentGameEntry);
             int index = BackgroundImages.FindIndex(x => x.Id == current?.Id);
             if (index < 0)
             {
@@ -477,7 +518,7 @@ public sealed partial class LauncherPage : PageBase
     private void UpdateVideoControls()
     {
         var host = DynamicBackgroundHost.Current;
-        CanStopVideo = BackgroundGallery.Resolve(CurrentGameBiz)?.IsVideo == true;
+        CanStopVideo = BackgroundGallery.Resolve(CurrentGameBiz, ViewHost.MainView.CurrentGameEntry)?.IsVideo == true;
         StartStopButtonIcon = host?.IsPaused == true ? PlayIcon : PauseIcon;
     }
 
@@ -560,7 +601,7 @@ public sealed partial class LauncherPage : PageBase
     {
         try
         {
-            string? path = BackgroundGallery.Resolve(CurrentGameBiz)?.FilePath;
+            string? path = BackgroundGallery.Resolve(CurrentGameBiz, ViewHost.MainView.CurrentGameEntry)?.FilePath;
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             {
                 InAppToast.MainWindow?.Warning(Lang.Instance.Background_AddFailed);
@@ -583,7 +624,7 @@ public sealed partial class LauncherPage : PageBase
     {
         try
         {
-            string? path = BackgroundGallery.Resolve(CurrentGameBiz)?.FilePath;
+            string? path = BackgroundGallery.Resolve(CurrentGameBiz, ViewHost.MainView.CurrentGameEntry)?.FilePath;
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             {
                 InAppToast.MainWindow?.Warning(Lang.Instance.Background_AddFailed);
@@ -659,7 +700,7 @@ public sealed partial class LauncherPage : PageBase
 
     private void InitializeMainButtonState()
     {
-        if (GameUpdateSession.Current.IsActiveFor(CurrentGameBiz))
+        if (IsSessionActiveForCurrentEntry)
         {
             _checkingUpdate = false;
             _updateSessionWasActive = true;
@@ -683,6 +724,18 @@ public sealed partial class LauncherPage : PageBase
     private bool ApplyKnownUpdateState()
     {
         var biz = CurrentGameBiz;
+
+        if (IsExternalGame)
+        {
+            var packState = PackGameUpdateService.GetCachedState(CurrentGameKey);
+            _updateState = packState;
+            if (packState is null)
+            {
+                return false;
+            }
+            RenderUpdateState();
+            return true;
+        }
         var known = GameUpdateService.GetCachedState(biz) ?? GameUpdateService.GetPersistedUpdateHint(biz);
         _updateState = known;
         if (known is null)
@@ -706,11 +759,21 @@ public sealed partial class LauncherPage : PageBase
     private async Task RefreshUpdateStateAsync()
     {
         var biz = CurrentGameBiz;
+        string keyAtStart = CurrentGameKey;
         try
         {
-            var state = await GameUpdateService.GetStateAsync(biz);
+            GameUpdateService.GameUpdateState? state;
+            if (IsExternalGame)
+            {
+                var entry = ViewHost.MainView.CurrentGameEntry;
+                state = entry?.Pack is null ? null : await PackGameUpdateService.GetStateAsync(entry);
+            }
+            else
+            {
+                state = await GameUpdateService.GetStateAsync(biz);
+            }
 
-            if (biz != CurrentGameBiz || GameUpdateSession.Current.IsActiveFor(biz))
+            if (keyAtStart != CurrentGameKey || IsSessionActiveForCurrentEntry)
             {
                 return;
             }
@@ -757,7 +820,7 @@ public sealed partial class LauncherPage : PageBase
 
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (GameUpdateSession.Current.IsActiveFor(CurrentGameBiz))
+            if (IsSessionActiveForCurrentEntry)
             {
                 return;
             }
@@ -780,13 +843,18 @@ public sealed partial class LauncherPage : PageBase
     private void ApplyUpdateSessionState()
     {
         var session = GameUpdateSession.Current;
-        if (!session.IsActiveFor(CurrentGameBiz))
+        if (!IsSessionActiveForCurrentEntry)
         {
             if (_updateSessionWasActive)
             {
                 _updateSessionWasActive = false;
 
                 GameUpdateService.InvalidateStateCache(CurrentGameBiz);
+                if (IsExternalGame)
+                {
+
+                    PackGameUpdateService.InvalidateStateCache(CurrentGameKey);
+                }
 
                 if (GameState is GameState.Installing)
                 {
@@ -870,27 +938,33 @@ public sealed partial class LauncherPage : PageBase
             return;
         }
 
-        if (GameUpdateSession.Current.IsActiveFor(CurrentGameBiz))
+        if (IsSessionActiveForCurrentEntry)
         {
             RenderUpdateSession(GameUpdateSession.Current);
             return;
         }
+
+        var pre = state.Preload ?? state;
+        var preKind = state.Preload is null
+            ? state.Kind
+            : GameUpdateService.UpdateKind.Predownload;
+
         Popup_PreDownloadProgress.IsOpen = false;
         Button_PreDownload.IsEnabled = true;
 
-        Text_PreDownload.Text = state.HasStagedProgress
+        Text_PreDownload.Text = pre.HasStagedProgress
             ? Lang.Instance.GameUpdate_ContinuePredownload
             : Lang.Instance.GameUpdate_PredownloadButton;
         ToolTipService.SetToolTip(Button_PreDownload, Lang.Instance.GameUpdate_PredownloadButton);
 
-        if (state.Kind == GameUpdateService.UpdateKind.Update)
+        if (preKind == GameUpdateService.UpdateKind.Update)
         {
             Button_PreDownload.Visibility = Visibility.Collapsed;
             ApplyUpdateStateToMainButton();
             return;
         }
 
-        if (state.Kind == GameUpdateService.UpdateKind.Predownload && IsSelectedTierMissing())
+        if (preKind == GameUpdateService.UpdateKind.Predownload && IsSelectedTierMissing())
         {
             Button_PreDownload.Visibility = Visibility.Collapsed;
             Popup_PreDownloadProgress.IsOpen = false;
@@ -898,16 +972,16 @@ public sealed partial class LauncherPage : PageBase
             return;
         }
 
-        bool done = state.PredownloadedCount > 0
-            && state.Plan is { Count: > 0 }
-            && state.PredownloadedCount >= state.Plan.Count;
+        bool done = pre.PredownloadedCount > 0
+            && pre.Plan is { Count: > 0 }
+            && pre.PredownloadedCount >= pre.Plan.Count;
         Button_PreDownload.Visibility = Visibility.Visible;
         if (done)
         {
 
             Button_PreDownload.IsEnabled = false;
             Text_PreDownload.Text = Lang.Instance.GameUpdate_PredownloadFinished;
-            ToolTipService.SetToolTip(Button_PreDownload, string.Format(Lang.Instance.GameUpdate_PredownloadDone, state.TargetVersion));
+            ToolTipService.SetToolTip(Button_PreDownload, string.Format(Lang.Instance.GameUpdate_PredownloadDone, pre.TargetVersion));
         }
         ApplyUpdateStateToMainButton();
     }
@@ -1057,7 +1131,9 @@ public sealed partial class LauncherPage : PageBase
 
     private async void Button_PreDownload_Click(object sender, RoutedEventArgs e)
     {
-        if (_updateState is not { HasUpdate: true, Kind: GameUpdateService.UpdateKind.Predownload })
+
+        if (_updateState is not { HasUpdate: true } s
+            || (s.Kind != GameUpdateService.UpdateKind.Predownload && s.Preload is null))
         {
             return;
         }
@@ -1073,7 +1149,7 @@ public sealed partial class LauncherPage : PageBase
     private void Button_PreDownload_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
         var session = GameUpdateSession.Current;
-        if (!session.IsActiveFor(CurrentGameBiz))
+        if (!IsSessionActiveForCurrentEntry)
         {
             return;
         }
@@ -1127,6 +1203,12 @@ public sealed partial class LauncherPage : PageBase
 
     private async Task RunUpdateActionAsync(GameUpdateService.UpdateKind kind)
     {
+
+        if (IsExternalGame)
+        {
+            await RunPackUpdateActionAsync(kind);
+            return;
+        }
         var state = _updateState;
 
         if (state is { TargetVersion: not null, Target: null, TierName: null })
@@ -1170,6 +1252,54 @@ public sealed partial class LauncherPage : PageBase
         GameUpdateSession.Current.Start(biz, state);
     }
 
+    private async Task RunPackUpdateActionAsync(GameUpdateService.UpdateKind kind)
+    {
+        var state = _updateState;
+        if (state is null || state.TargetVersion is null || state.PlanInfo is null)
+        {
+            return;
+        }
+
+        if (kind == GameUpdateService.UpdateKind.Predownload && state.Preload is { } preState)
+        {
+            state = preState;
+        }
+        var entry = ViewHost.MainView.CurrentGameEntry;
+        if (entry?.Pack is null || GameUpdateSession.Current.IsBusy)
+        {
+            return;
+        }
+
+        string? gameDir = GameRegistry.GetConfiguredExePath(entry) is { } exe
+            ? Path.GetDirectoryName(exe)
+            : null;
+        if (!await SpaceCheckDialog.EnsureSpaceAsync(gameDir, state, this.XamlRoot))
+        {
+            return;
+        }
+        if (kind == GameUpdateService.UpdateKind.Predownload)
+        {
+            var confirm = new PreDownloadDialog(CurrentGameBiz, state, gameDir)
+            {
+                XamlRoot = this.XamlRoot,
+            };
+            if (await confirm.ShowAsync() != ContentDialogResult.None || !confirm.Confirmed)
+            {
+                return;
+            }
+            if (!PackGameUpdateService.StartPredownload(entry, state))
+            {
+                InAppToast.MainWindow?.Warning(Lang.Instance.GameUpdate_SessionBusy);
+            }
+            return;
+        }
+
+        if (!PackGameUpdateService.StartUpdate(entry, state))
+        {
+            InAppToast.MainWindow?.Warning(Lang.Instance.GameUpdate_SessionBusy);
+        }
+    }
+
     private string? _lastInstallDir;
 
     [RelayCommand]
@@ -1177,6 +1307,12 @@ public sealed partial class LauncherPage : PageBase
     {
         if (GameUpdateSession.Current.IsBusy)
         {
+            return;
+        }
+
+        if (IsExternalGame)
+        {
+            await InstallPackGameAsync();
             return;
         }
         var biz = CurrentGameBiz;
@@ -1260,6 +1396,64 @@ public sealed partial class LauncherPage : PageBase
         Button_StartGame.GameCommand = PauseGameUpdateCommand;
     }
 
+    private async Task InstallPackGameAsync()
+    {
+        var entry = ViewHost.MainView.CurrentGameEntry;
+        if (entry?.Pack is null)
+        {
+            return;
+        }
+        try
+        {
+            var (state, plan) = await PackGameUpdateService.GetInstallStateAsync(entry);
+            if (state.TargetVersion is null || plan.Files.Count == 0)
+            {
+                InAppToast.MainWindow?.Warning(Lang.Instance.GameUpdate_ErrNoManifest);
+                return;
+            }
+
+            string? persisted = PackGameUpdateService.GetPersistedInstallDir(entry.Key);
+            if (persisted is not null
+                && Directory.Exists(Path.Combine(persisted, "predownload", state.TargetVersion)))
+            {
+                StartPackInstallSession(entry, state, persisted);
+                return;
+            }
+
+            var dialog = new InstallGameDialog(CurrentGameBiz, plan, state.TotalBytes, null, null,
+                persisted ?? _lastInstallDir)
+            {
+                XamlRoot = this.XamlRoot,
+            };
+            await dialog.ShowAsync();
+            if (!dialog.Confirmed)
+            {
+                return;
+            }
+            string dir = dialog.InstallationPath;
+            _lastInstallDir = dir;
+            PackGameUpdateService.SetPersistedInstallDir(entry.Key, dir);
+            StartPackInstallSession(entry, state, dir);
+        }
+        catch (Exception ex)
+        {
+            AppConfig.GetLogger<LauncherPage>().LogError(ex, "Failed to install pack game {Key}", entry.Key);
+            InAppToast.MainWindow?.Error(ex, Lang.Instance.LauncherPage_InstallGame);
+        }
+    }
+
+    private void StartPackInstallSession(GameRegistry.GameEntry entry, GameUpdateService.GameUpdateState state, string dir)
+    {
+        if (!PackGameUpdateService.StartInstall(entry, state, dir))
+        {
+            InAppToast.MainWindow?.Warning(Lang.Instance.GameUpdate_SessionBusy);
+            return;
+        }
+        Button_StartGame.ResetInstallState();
+        GameState = GameState.Installing;
+        Button_StartGame.GameCommand = PauseGameUpdateCommand;
+    }
+
     private async void Hyperlink_LocateGame_Click(object sender, RoutedEventArgs e)
     {
         var biz = CurrentGameBiz;
@@ -1336,7 +1530,7 @@ public sealed partial class LauncherPage : PageBase
             return;
         }
 
-        if (GameUpdateSession.Current.IsActiveFor(CurrentGameBiz))
+        if (IsSessionActiveForCurrentEntry)
         {
             return;
         }
@@ -1352,11 +1546,14 @@ public sealed partial class LauncherPage : PageBase
         }
 
         string? exe = GameRegistry.GetEnabledThirdPartyToolPath(CurrentGameBiz)
-                      ?? GameRegistry.GetConfiguredExePath(CurrentGameBiz);
+                      ?? GameRegistry.GetConfiguredExePath(ViewHost.MainView.CurrentGameEntry);
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
         {
 
-            Button_StartGame.IsResumeInstall = GameUpdateService.HasResumableInstall(CurrentGameBiz);
+            var currentEntry = ViewHost.MainView.CurrentGameEntry;
+            Button_StartGame.IsResumeInstall = IsExternalGame && currentEntry is not null
+                ? PackGameUpdateService.HasResumableInstall(currentEntry)
+                : GameUpdateService.HasResumableInstall(CurrentGameBiz);
             GameState = GameState.InstallGame;
             Button_StartGame.GameCommand = InstallGameCommand;
             RunningGameInfo = null;
@@ -1379,6 +1576,8 @@ public sealed partial class LauncherPage : PageBase
 
     private GameBiz? _runningBiz;
 
+    private string? _runningKey;
+
     private DateTime _runningEnteredAt;
 
     private DateTime _nextRunningProbe;
@@ -1395,7 +1594,7 @@ public sealed partial class LauncherPage : PageBase
 
     private readonly PlayTimeRecordService _recordService = PlayTimeRecordService.Create();
 
-    private void EnterRunningState(GameBiz biz)
+    private void EnterRunningState(GameBiz biz, string key)
     {
         GameState = GameState.GameIsRunning;
         Button_StartGame.GameCommand = null!;
@@ -1404,13 +1603,14 @@ public sealed partial class LauncherPage : PageBase
         lock (_runningGate)
         {
             _runningBiz = biz;
+            _runningKey = key;
             _runningStart = null;
             _runningAdopted = false;
             _missingSince = null;
         }
         _runningEnteredAt = DateTime.Now;
         _nextRunningProbe = DateTime.MinValue;
-        AppConfig.GetLogger<LauncherPage>().LogInformation("Enter running state: {biz}", biz);
+        AppConfig.GetLogger<LauncherPage>().LogInformation("Enter running state: {key}", key);
         if (_runningTimer is null)
         {
 
@@ -1424,19 +1624,23 @@ public sealed partial class LauncherPage : PageBase
     private void ExitRunningState()
     {
         GameBiz? biz = _runningBiz;
+        string? key = _runningKey;
         long enteredAtMs = new DateTimeOffset(_runningEnteredAt).ToUnixTimeMilliseconds();
         StopRunningState();
         Button_StartGame.GameCommand = StartGameCommand;
         UpdateGameState();
 
-        if (biz is not null)
+        if (biz is { } playing && playing != GameBiz.External)
         {
-            GameProcessMonitor.SetRunning(biz.Value, false);
-
-            GameLaunchAnchor.Clear(biz.Value);
+            GameProcessMonitor.SetRunning(playing, false);
         }
 
-        Task playTimeRefresh = biz is { } playing ? RefreshPlayTimeAsync(playing, enteredAtMs) : Task.CompletedTask;
+        if (key is not null)
+        {
+            GameLaunchAnchor.Clear(key);
+        }
+
+        Task playTimeRefresh = key is not null ? RefreshPlayTimeAsync(key, enteredAtMs) : Task.CompletedTask;
 
         GameAccountSwitcher.UpdateAccounts();
 
@@ -1450,6 +1654,7 @@ public sealed partial class LauncherPage : PageBase
         {
             ReleaseRunningProcess();
             _runningBiz = null;
+            _runningKey = null;
             _runningStart = null;
             _runningAdopted = false;
             _missingSince = null;
@@ -1467,18 +1672,23 @@ public sealed partial class LauncherPage : PageBase
         {
             return;
         }
-        using Process? running = _recordService.FindRunningClient(biz);
+
+        GameRegistry.GameEntry? entry = biz == GameBiz.External
+            ? (ViewHost.MainView.CurrentGameEntry is { IsExternal: true } current ? current : null)
+            : GameRegistry.FindEntry(biz.ToString());
+        string key = GameRegistry.KeyOf(entry, biz);
+        using Process? running = _recordService.FindRunningClient(key);
         if (running is null)
         {
             return;
         }
-        if (!PlayTimeRecordService.HasOwnStartRecord(biz, running.Id))
+        if (!PlayTimeRecordService.HasOwnStartRecord(key, running.Id))
         {
 
             bool restarted = false;
             try
             {
-                restarted = PlayTimeRecordService.IsOwnRestartedSession(biz, running.Id, running.StartTime);
+                restarted = PlayTimeRecordService.IsOwnRestartedSession(key, running.Id, running.StartTime);
             }
             catch
             {
@@ -1487,31 +1697,37 @@ public sealed partial class LauncherPage : PageBase
             if (restarted)
             {
                 AppConfig.GetLogger<LauncherPage>().LogInformation(
-                    "Game process of {biz} (pid {pid}) is a restarted session, retake running state and re-attach logger", biz, running.Id);
-                EnterRunningState(biz);
-                _ = _recordService.StartProcessToLogAsync(new GameId(biz, biz.ToString()), running.Id);
+                    "Game process of {key} (pid {pid}) is a restarted session, retake running state and re-attach logger", key, running.Id);
+                EnterRunningState(biz, key);
+                _ = _recordService.StartProcessToLogAsync(key, running.Id);
                 return;
             }
 
-            AppConfig.GetLogger<LauncherPage>().LogInformation("Game process of {biz} (pid {pid}) has no Start record yet, will retry takeover", biz, running.Id);
-            _ = RetryEnterRunningStateAsync(biz, running.Id);
+            AppConfig.GetLogger<LauncherPage>().LogInformation("Game process of {key} (pid {pid}) has no Start record yet, will retry takeover", key, running.Id);
+
+            if (biz == GameBiz.External && GameLaunchAnchor.Get(key) <= 0)
+            {
+                return;
+            }
+            _ = RetryEnterRunningStateAsync(biz, key, running.Id);
             return;
         }
-        EnterRunningState(biz);
+        EnterRunningState(biz, key);
 
-        _ = _recordService.StartProcessToLogAsync(new GameId(biz, biz.ToString()), running.Id);
+        _ = _recordService.StartProcessToLogAsync(key, running.Id);
     }
 
-    private async Task RetryEnterRunningStateAsync(GameBiz biz, int pid)
+    private async Task RetryEnterRunningStateAsync(GameBiz biz, string key, int pid)
     {
         for (int i = 0; i < 17; i++)
         {
             await Task.Delay(2000);
-            if (GameState is GameState.GameIsRunning || _updateBusy || biz != CurrentGameBiz)
+
+            if (GameState is GameState.GameIsRunning || _updateBusy || key != CurrentGameKey)
             {
                 return;
             }
-            if (!PlayTimeRecordService.HasOwnStartRecord(biz, pid))
+            if (!PlayTimeRecordService.HasOwnStartRecord(key, pid))
             {
                 continue;
             }
@@ -1522,16 +1738,16 @@ public sealed partial class LauncherPage : PageBase
 
     private void UpdateRunningTime()
     {
-        GameBiz? biz;
+        string? key;
         Process? tracked;
         DateTime? start;
         lock (_runningGate)
         {
-            biz = _runningBiz;
+            key = _runningKey;
             tracked = _runningProcess;
             start = _runningStart;
         }
-        if (biz is not { } target)
+        if (key is not { } target)
         {
             return;
         }
@@ -1595,20 +1811,23 @@ public sealed partial class LauncherPage : PageBase
         if (firstMiss)
         {
 
-            AppConfig.GetLogger<LauncherPage>().LogWarning("Game process of {biz} not found yet (adopted={adopted})", target, adopted);
+            AppConfig.GetLogger<LauncherPage>().LogWarning("Game process of {key} not found yet (adopted={adopted})", target, adopted);
         }
 
+        bool anchorAlive = IsLaunchAnchorAlive(target);
+        bool waitingTooLong = DateTime.Now - _runningEnteredAt >= RunningProbeTimeout && !anchorAlive;
+        bool waitingHardCap = DateTime.Now - _runningEnteredAt >= TimeSpan.FromMinutes(10);
         bool ended = exited && DateTime.Now - _runningEnteredAt > RunningVacuumWindow
             || (adopted
                 ? DateTime.Now - missFrom >= RunningMissGrace
-                : DateTime.Now - _runningEnteredAt >= RunningProbeTimeout);
+                : waitingTooLong || waitingHardCap);
         if (ended)
         {
             DispatcherQueue.TryEnqueue(ExitRunningState);
         }
     }
 
-    private void AdoptRunningProcess(GameBiz biz, Process client)
+    private void AdoptRunningProcess(string key, Process client)
     {
         string? info = null;
         string? timeText = null;
@@ -1617,7 +1836,7 @@ public sealed partial class LauncherPage : PageBase
         bool wasAdopted;
         lock (_runningGate)
         {
-            if (_runningBiz != biz)
+            if (_runningKey != key)
             {
 
                 client.Dispose();
@@ -1631,7 +1850,8 @@ public sealed partial class LauncherPage : PageBase
             _missingSince = null;
             try
             {
-                DateTime start = client.StartTime;
+
+                DateTime start = TryGetProcessStartTime(client) ?? _runningEnteredAt;
                 _runningStart = _runningStart is { } earlier && earlier < start ? earlier : start;
                 if (_runningStart is { } s)
                 {
@@ -1640,7 +1860,7 @@ public sealed partial class LauncherPage : PageBase
                 adoptedPid = client.Id;
                 adoptedStart = start;
                 info = $"{client.ProcessName}.exe ({client.Id})";
-                AppConfig.GetLogger<LauncherPage>().LogInformation("Adopted game process: {biz}, {name} ({pid}), started at {start}", biz, client.ProcessName, client.Id, start);
+                AppConfig.GetLogger<LauncherPage>().LogInformation("Adopted game process: {key}, {name} ({pid}), started at {start}", key, client.ProcessName, client.Id, start);
             }
             catch
             {
@@ -1648,11 +1868,11 @@ public sealed partial class LauncherPage : PageBase
             }
         }
 
-        if (wasAdopted && adoptedPid > 0 && PlayTimeRecordService.IsOwnRestartedSession(biz, adoptedPid, adoptedStart))
+        if (wasAdopted && adoptedPid > 0 && PlayTimeRecordService.IsOwnRestartedSession(key, adoptedPid, adoptedStart))
         {
             AppConfig.GetLogger<LauncherPage>().LogInformation(
-                "Game process of {biz} restarted as pid {pid}, re-attach playtime logger", biz, adoptedPid);
-            _ = _recordService.StartProcessToLogAsync(new GameId(biz, biz.ToString()), adoptedPid);
+                "Game process of {key} restarted as pid {pid}, re-attach playtime logger", key, adoptedPid);
+            _ = _recordService.StartProcessToLogAsync(key, adoptedPid);
         }
         DispatcherQueue.TryEnqueue(() =>
         {
@@ -1680,7 +1900,37 @@ public sealed partial class LauncherPage : PageBase
         catch
         {
 
-            return true;
+            return ProcessImage.GetPath(process) is null;
+        }
+    }
+
+    private static bool IsLaunchAnchorAlive(string key)
+    {
+        int pid = GameLaunchAnchor.Get(key);
+        if (pid <= 0)
+        {
+            return false;
+        }
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !HasExited(process);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static DateTime? TryGetProcessStartTime(Process process)
+    {
+        try
+        {
+            return process.StartTime;
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -1689,9 +1939,31 @@ public sealed partial class LauncherPage : PageBase
         return $"{value.Days * 24 + value.Hours:D2}:{value.Minutes:D2}:{value.Seconds:D2}";
     }
 
-    private void StartPlayTimeRecording(Process? launchedProcess)
+    private void StartPackPlayTimeRecording(string key, int gamePid, int anchorPid)
     {
-        var biz = CurrentGameBiz;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var service = PlayTimeRecordService.Create();
+                if (gamePid > 0)
+                {
+                    await service.StartProcessToLogAsync(key, gamePid);
+                }
+                else
+                {
+                    await service.StartProcessToLogAsync(key, anchorPid: anchorPid > 0 ? anchorPid : null);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppConfig.GetLogger<LauncherPage>().LogError(ex, "Start pack play time recording: {key}", key);
+            }
+        });
+    }
+
+    private void StartPlayTimeRecording(string key, Process? launchedProcess)
+    {
 
         int? launchedPid = null;
         string? launchedName = null;
@@ -1713,31 +1985,31 @@ public sealed partial class LauncherPage : PageBase
             try
             {
                 var service = PlayTimeRecordService.Create();
-                var gameId = new GameId(biz, biz.ToString());
                 if (launchedPid is { } pid && launchedName is { } name)
                 {
-                    await service.StartProcessToLogAsync(gameId, pid, name);
+                    await service.StartProcessToLogAsync(key, pid, name);
                 }
                 else
                 {
-                    await service.StartProcessToLogAsync(gameId);
+
+                    await service.StartProcessToLogAsync(key);
                 }
             }
             catch (Exception ex)
             {
-                AppConfig.GetLogger<LauncherPage>().LogError(ex, "Start play time recording: {biz}", biz);
+                AppConfig.GetLogger<LauncherPage>().LogError(ex, "Start play time recording: {key}", key);
             }
         });
     }
 
-    private async Task RefreshPlayTimeAsync(GameBiz biz, long enteredAtMs)
+    private async Task RefreshPlayTimeAsync(string key, long enteredAtMs)
     {
         try
         {
             for (int i = 0; i < 20; i++)
             {
                 await Task.Delay(500);
-                if (PlayTimeRecordService.HasStatsRecord(biz, enteredAtMs))
+                if (PlayTimeRecordService.HasStatsRecord(key, enteredAtMs))
                 {
                     break;
                 }

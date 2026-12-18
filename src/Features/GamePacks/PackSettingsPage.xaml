@@ -6,13 +6,59 @@
              xmlns:lang="using:Arietta.Localization"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:mf="using:Arietta.Frameworks"
+             x:DefaultBindMode="OneWay"
              mc:Ignorable="d">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,12,0">
-        <StackPanel x:Name="Panel_Root"
-                    Padding="0,0,0,32"
-                    HorizontalAlignment="Stretch"
-                    Spacing="20" />
-    </ScrollViewer>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition />
+            <RowDefinition Height="60" />
+        </Grid.RowDefinitions>
 
+        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                      Padding="0,0,12,0"
+                      Style="{StaticResource PageContentScrollViewerStyle}">
+
+            <Grid Margin="24,20,24,24" ColumnSpacing="24">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <StackPanel x:Name="Panel_Left" Spacing="20" />
+                <StackPanel x:Name="Panel_Right" Grid.Column="1" Spacing="20" />
+            </Grid>
+        </ScrollViewer>
+
+        <Grid Grid.Row="1"
+              Background="{ThemeResource CustomOverlayAcrylicBrush}"
+              CornerRadius="8,0,0,0">
+            <StackPanel Margin="24,0,24,0"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal">
+                <Button Height="36"
+                        BorderThickness="0"
+                        Command="{x:Bind ApplySettingCommand}"
+                        CornerRadius="18"
+                        IsEnabled="{x:Bind IsApplyButtonEnable}"
+                        Style="{ThemeResource AccentButtonStyle}">
+                    <StackPanel Margin="12,0,12,0"
+                                Orientation="Horizontal"
+                                Spacing="8">
+                        <FontIcon VerticalAlignment="Center"
+                                  FontSize="16"
+                                  Glyph="&#xE8FB;"
+                                  IsTextScaleFactorEnabled="False" />
+                        <TextBlock VerticalAlignment="Center" Text="{x:Bind lang:Lang.Instance.Common_Apply, Mode=OneWay}" />
+                    </StackPanel>
+                </Button>
+                <TextBlock Margin="24,0,0,0"
+                           VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="{x:Bind ErrorMessage, Mode=OneWay}"
+                           TextTrimming="WordEllipsis" />
+            </StackPanel>
+        </Grid>
+
+    </Grid>
 </mf:PageBase>

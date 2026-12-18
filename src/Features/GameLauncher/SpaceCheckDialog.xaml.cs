@@ -33,6 +33,8 @@ public sealed partial class SpaceCheckDialog : ContentDialog
 
     private readonly bool _realMode;
     private readonly long _downloadBytes;
+
+    private readonly long _checkBytes;
     private readonly long _requiredBytes;
     private readonly string _gameDir = "";
 
@@ -44,34 +46,44 @@ public sealed partial class SpaceCheckDialog : ContentDialog
         Render(LoadConfig());
     }
 
-    public SpaceCheckDialog(long downloadBytes, long requiredBytes, string gameDir)
+    public SpaceCheckDialog(long downloadBytes, long requiredBytes, string gameDir, long checkBytes = 0)
     {
         _realMode = true;
         _downloadBytes = downloadBytes;
         _requiredBytes = requiredBytes;
+        _checkBytes = checkBytes > 0 ? checkBytes : requiredBytes;
         _gameDir = gameDir;
         InitializeComponent();
         RenderBytes(downloadBytes, requiredBytes, ReadAvailableBytes());
     }
 
-    public static async Task<bool> EnsureSpaceAsync(GameBiz biz, GameUpdateService.GameUpdateState state, XamlRoot xamlRoot)
+    internal const long SafetyReserveBytes = 1L * 1024 * 1024 * 1024;
+
+    public static Task<bool> EnsureSpaceAsync(GameBiz biz, GameUpdateService.GameUpdateState state, XamlRoot xamlRoot)
+        => EnsureSpaceAsync(GameUpdateService.GetGameDir(biz), state, xamlRoot);
+
+    public static async Task<bool> EnsureSpaceAsync(string? gameDir, GameUpdateService.GameUpdateState state, XamlRoot xamlRoot)
     {
-        string? gameDir = GameUpdateService.GetGameDir(biz);
         if (gameDir is null)
         {
             return true;
         }
-        long required = state.RequiredDiskSpace > 0 ? state.RequiredDiskSpace : state.TotalBytes;
 
-        long staged = Math.Min(required, StagedBytesOnDisk(gameDir));
-        required -= staged;
+        long download = state.TotalBytes;
+        long peak = state.RequiredDiskSpace > 0 ? state.RequiredDiskSpace : download;
+
+        long staged = Math.Min(peak, StagedBytesOnDisk(gameDir));
+        long displayDownload = Math.Max(0, download - staged);
+        long displayRequired = Math.Max(0, peak - staged);
+
+        long check = displayRequired + SafetyReserveBytes;
         long? available = ReadAvailableBytes(gameDir);
-        if (available is null || available >= required)
+        if (available is null || available >= check)
         {
 
             return true;
         }
-        var dialog = new SpaceCheckDialog(Math.Max(0, state.TotalBytes - staged), required, gameDir)
+        var dialog = new SpaceCheckDialog(displayDownload, displayRequired, gameDir, check)
         {
             XamlRoot = xamlRoot,
         };
@@ -173,10 +185,13 @@ public sealed partial class SpaceCheckDialog : ContentDialog
     {
         Text_Download.Text = GameUpdateSession.FormatSize(download);
 
+        Grid_ActualRequired.Visibility = required > download ? Visibility.Visible : Visibility.Collapsed;
         Text_Required.Text = GameUpdateSession.FormatSize(required);
         Text_Available.Text = available is long a ? GameUpdateSession.FormatSize(a) : "--";
-        long shortBytes = Math.Max(0, required - (available ?? 0));
-        Text_Error.Text = available >= required
+
+        long threshold = _realMode && _checkBytes > 0 ? _checkBytes : required;
+        long shortBytes = Math.Max(0, threshold - (available ?? 0));
+        Text_Error.Text = available >= threshold
             ? Lang.Instance.SpaceCheck_Enough
             : string.Format(Lang.Instance.SpaceCheck_Short, GameUpdateSession.FormatSize(shortBytes));
     }
@@ -186,7 +201,7 @@ public sealed partial class SpaceCheckDialog : ContentDialog
         if (_realMode)
         {
             long? available = ReadAvailableBytes();
-            if (available >= _requiredBytes)
+            if (available >= _checkBytes)
             {
                 SpaceSatisfied = true;
                 Hide();

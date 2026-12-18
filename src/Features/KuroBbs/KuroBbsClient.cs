@@ -43,6 +43,7 @@ public sealed class KuroBbsClient
     private const string RoleAccessTokenUrl = "https://api.kurobbs.com/aki/roleBox/requestToken";
     private const string SmsCodeUrl = "https://api.kurobbs.com/user/getSmsCodeForH5";
     private const string LoginUrl = "https://api.kurobbs.com/user/sdkLogin";
+    private const string UserInfoUrl = "https://api.kurobbs.com/user/mineV2";
     private const string BriefingListUrl = "https://api.kurobbs.com/aki/resource/period/list";
     private const string BriefingMonthUrl = "https://api.kurobbs.com/aki/resource/month";
     private const string BriefingWeekUrl = "https://api.kurobbs.com/aki/resource/week";
@@ -91,7 +92,7 @@ public sealed class KuroBbsClient
         body.Add(new StringContent(account.RoleId), "roleId");
         body.Add(new StringContent(ParamGameId), "gameId");
 
-        using var request = await BuildRequestAsync(RoleDataUrl, body, account, ct);
+        using var request = await BuildRequestAsync(RoleDataUrl, body, account, ct, withToken: false);
         var response = await ParseDataStringAsync<KuroRoleDataInner>(request, ct);
         var result = new KuroBbsResponse<List<KuroRole>> { Code = response.Code, Msg = response.Msg, Success = response.Success };
         if (response.Data?.RoleList is { } list)
@@ -111,7 +112,7 @@ public sealed class KuroBbsClient
         body.Add(new StringContent("19"), "channelId");
         body.Add(new StringContent("1"), "countryCode");
 
-        using var request = await BuildRequestAsync(RoleDetailUrl, body, account, ct);
+        using var request = await BuildRequestAsync(RoleDetailUrl, body, account, ct, withToken: false);
         return await ParseDataStringAsync<KuroRoleDetail>(request, ct);
     }
 
@@ -122,7 +123,7 @@ public sealed class KuroBbsClient
         body.Add(new StringContent(account.RoleId), "roleId");
         body.Add(new StringContent(ParamGameId), "gameId");
 
-        using var request = await BuildRequestAsync(BaseDataUrl, body, account, ct);
+        using var request = await BuildRequestAsync(BaseDataUrl, body, account, ct, withToken: false);
         return await ParseRawDataAsync(request, ct);
     }
 
@@ -170,6 +171,79 @@ public sealed class KuroBbsClient
         catch (Exception e)
         {
             return new KuroBbsResponse<List<KuroBbsAccount>> { Code = 1, Msg = e.Message };
+        }
+    }
+
+    public async Task<KuroBbsResponse<KuroUserInfo>> GetUserInfoAsync(
+        string token, string userId = "", string source = "android", CancellationToken ct = default)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, UserInfoUrl);
+            request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+            request.Headers.TryAddWithoutValidation("Accept", "application/json, text/plain, */*");
+            request.Headers.TryAddWithoutValidation("source", source);
+            request.Headers.TryAddWithoutValidation("token", token);
+            request.Headers.TryAddWithoutValidation("Cookie", $"user_token={token}");
+
+            string body = string.IsNullOrWhiteSpace(userId)
+                ? ""
+                : $"otherUserId={Uri.EscapeDataString(userId)}";
+            request.Content = new StringContent(body, new MediaTypeHeaderValue("application/x-www-form-urlencoded"));
+
+            using var response = await Http.SendAsync(request, ct);
+            var json = await response.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            int code = root.TryGetProperty("code", out var codeEl) && codeEl.ValueKind == JsonValueKind.Number
+                ? codeEl.GetInt32()
+                : 0;
+            var result = new KuroBbsResponse<KuroUserInfo>
+            {
+                Code = code,
+                Msg = root.TryGetProperty("msg", out var msgEl) ? msgEl.GetString() : null,
+
+                Success = code is 200 or 10902,
+            };
+            if (code == 220)
+            {
+                InvalidateAccessToken();
+            }
+            if (result.IsSuccess && root.TryGetProperty("data", out var dataEl))
+            {
+
+                if (dataEl.ValueKind == JsonValueKind.String && dataEl.GetString() is { Length: > 0 } dataString)
+                {
+                    using var dataDoc = JsonDocument.Parse(dataString);
+                    dataEl = dataDoc.RootElement.Clone();
+                }
+                if (dataEl.ValueKind == JsonValueKind.Object)
+                {
+
+                    var mine = dataEl.TryGetProperty("mine", out var mineEl) && mineEl.ValueKind == JsonValueKind.Object
+                        ? mineEl
+                        : dataEl;
+                    result.Data = new KuroUserInfo
+                    {
+                        UserId = GetFirstString(mine, "userId", "id"),
+                        UserName = GetFirstString(mine, "userName", "nickName", "name"),
+                        HeadUrl = GetFirstString(mine, "headUrl", "headPhotoUrl"),
+                    };
+                    if (string.IsNullOrEmpty(result.Data.UserName))
+                    {
+                        result.Data.UserName = GetFirstString(dataEl, "userName", "nickName", "name");
+                    }
+                    if (string.IsNullOrEmpty(result.Data.HeadUrl))
+                    {
+                        result.Data.HeadUrl = GetFirstString(dataEl, "headUrl", "headPhotoUrl");
+                    }
+                }
+            }
+            return result;
+        }
+        catch (Exception e)
+        {
+            return new KuroBbsResponse<KuroUserInfo> { Code = 1, Msg = e.Message, Success = false };
         }
     }
 
@@ -328,9 +402,8 @@ public sealed class KuroBbsClient
                     {
                         Token = token,
                         Did = did,
-                        HeadPhotoUrl = data.TryGetProperty("headPhotoUrl", out var photo) && photo.ValueKind == JsonValueKind.String
-                            ? photo.GetString() ?? ""
-                            : "",
+                        UserName = GetFirstString(data, "userName", "nickName", "name"),
+                        HeadPhotoUrl = GetFirstString(data, "headPhotoUrl", "headUrl"),
                     },
                 };
             }
@@ -535,7 +608,8 @@ public sealed class KuroBbsClient
             body.Add(new StringContent(ParamServerId), "serverId");
             body.Add(new StringContent(account.RoleId), "roleId");
             body.Add(new StringContent(ParamGameId), "gameId");
-            using var request = await BuildRequestAsync(RefreshBoxDataUrl, body, account, ct);
+
+            using var request = await BuildRequestAsync(RefreshBoxDataUrl, body, account, ct, withToken: false);
             var result = await ParseDirectAsync<bool>(request, ct);
             return result.IsSuccess;
         }
@@ -941,6 +1015,19 @@ public sealed class KuroBbsClient
         return obj.TryGetProperty(name, out var v) && v.ValueKind is JsonValueKind.String or JsonValueKind.Number
             ? v.ToString()
             : "";
+    }
+
+    private static string GetFirstString(JsonElement obj, params string[] names)
+    {
+        foreach (string name in names)
+        {
+            string value = GetStringSafe(obj, name).Trim();
+            if (value.Length > 0)
+            {
+                return value;
+            }
+        }
+        return "";
     }
 
     private sealed class KuroRoleDataInner
