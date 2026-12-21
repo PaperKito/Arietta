@@ -72,7 +72,9 @@ public sealed partial class GamePackSetting : PageBase
 
         foreach (PackUpdateService.PackIndexEntry entry in _catalog.Values.Where(e => !installed.ContainsKey(e.Id)))
         {
-            rows.Add(PackRow.FromEntry(entry));
+            var row = PackRow.FromEntry(entry);
+            await LoadIconAsync(row);
+            rows.Add(row);
         }
         Rows.Clear();
         foreach (PackRow row in rows)
@@ -110,21 +112,38 @@ public sealed partial class GamePackSetting : PageBase
 
     private static async Task LoadIconAsync(PackRow row)
     {
-        if (row.Pack is null || !row.Pack.IsValid || string.IsNullOrEmpty(row.Pack.Icon) || !File.Exists(row.Pack.IconPath))
+
+        if (row.Pack is { IsValid: true } pack
+            && !string.IsNullOrEmpty(pack.Icon)
+            && File.Exists(pack.IconPath)
+            && await TrySetIconAsync(row, pack.IconPath))
         {
             return;
         }
+
+        if (row.Entry is not null
+            && await PackIconService.GetIconPathAsync(row.Entry) is { } cached
+            && await TrySetIconAsync(row, cached))
+        {
+            return;
+        }
+    }
+
+    private static async Task<bool> TrySetIconAsync(PackRow row, string path)
+    {
         try
         {
             var bitmap = new BitmapImage();
-            using var stream = File.OpenRead(row.Pack.IconPath);
+            using var stream = File.OpenRead(path);
             await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
             row.Icon = bitmap;
             row.IconVisibility = Visibility.Collapsed;
+            return true;
         }
         catch (Exception ex)
         {
-            AppConfig.GetLogger("GamePack").LogWarning(ex, "Cannot load pack icon {Path}", row.Pack.IconPath);
+            AppConfig.GetLogger("GamePack").LogWarning(ex, "Cannot load pack icon {Path}", path);
+            return false;
         }
     }
 
@@ -359,6 +378,7 @@ public sealed class PackRow
         var row = new PackRow(name, $"v{pack.Version ?? "1"}", pack.Author)
         {
             Pack = pack,
+            Entry = entry,
             Verification = VerificationLine(pack),
             DetailUri = ProjectUri(entry?.Repo),
             IssueUri = ProjectUri(entry?.Repo, issues: true),
@@ -366,7 +386,6 @@ public sealed class PackRow
         };
         if (update is not null)
         {
-            row.Entry = update.Entry;
             row.UpdateButtonText = $"{Lang.Instance.GamePackPage_UpdateButton} v{update.Entry.EffectiveVersion}";
         }
         return row;

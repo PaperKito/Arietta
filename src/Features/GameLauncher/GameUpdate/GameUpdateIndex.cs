@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -262,8 +263,46 @@ public sealed class GameResourceList
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? ApplyTypes { get; set; }
 
+    [JsonPropertyName("tagGroups")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GameResourceTagGroups? TagGroups { get; set; }
+
     [JsonIgnore]
     public bool HasZipPackages => ZipInfos is { Count: > 0 };
+
+    [JsonIgnore]
+    public bool HasLiteVariant =>
+        TagGroups?.Min?.ExcludePrefixes is { Count: > 0 };
+
+    public bool IsLiteExcluded(string dest)
+    {
+        var prefixes = TagGroups?.Min?.ExcludePrefixes;
+        if (prefixes is null)
+        {
+            return false;
+        }
+        foreach (var prefix in prefixes)
+        {
+            if (!string.IsNullOrWhiteSpace(prefix)
+                && dest.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+public sealed class GameResourceTagGroups
+{
+    [JsonPropertyName("min")]
+    public GameResourceTagGroup? Min { get; set; }
+}
+
+public sealed class GameResourceTagGroup
+{
+    [JsonPropertyName("exclude_prefixes")]
+    public List<string>? ExcludePrefixes { get; set; }
 }
 
 public sealed class GameResourceGroupInfo

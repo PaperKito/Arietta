@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Media.Media3D;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Composition;
 using Arietta.Core;
+using Arietta.Features.Background;
 using Arietta.Features.DynamicBackground;
 using Arietta.Features.Welcome;
 using Arietta.Helpers;
@@ -77,6 +78,47 @@ public sealed partial class GameSelector : UserControl
 
 
     public List<GameBizDisplay> GameBizDisplays { get; set => SetProperty(ref field, value); }
+
+    private ImageSource? _carHeroDecodedSource;
+    private int _carHeroPreloadedIndex = -1;
+
+    public Func<ImageSource?>? HomeVideoFrameSource { get; set; }
+
+    private ImageSource? ResolveSwitcherHeroArt(int index, ImageSource? fallback)
+    {
+        try
+        {
+            if (index == CarDisplayIndexOfCurrent()
+                && CurrentGameBiz is { } biz)
+            {
+                BackgroundItem? item = BackgroundGallery.Resolve(biz, CurrentGameEntry);
+                if (item is { IsOfficial: true })
+                {
+                    if (item.Kind == BackgroundKind.Video)
+                    {
+
+                        if (HomeVideoFrameSource?.Invoke() is { } live)
+                        {
+                            return live;
+                        }
+
+                        string? poster = DynamicBackgroundStore.GetPosterPath(biz);
+                        if (poster is { Length: > 0 } && File.Exists(poster))
+                        {
+                            return GameBizIcon.LoadIcon(poster);
+                        }
+                    }
+                    else if (item.FilePath is { Length: > 0 } file && File.Exists(file))
+                    {
+
+                        return GameBizIcon.LoadIcon(file);
+                    }
+                }
+            }
+        }
+        catch { }
+        return fallback;
+    }
 
 
     public ObservableCollection<GameBizIcon> InstalledGames { get; } = [];
@@ -803,7 +845,7 @@ public sealed partial class GameSelector : UserControl
     }
 
     [RelayCommand]
-    private void ShowFullBackground()
+    private async void ShowFullBackground()
     {
 
         DismissSelectGameTip();
@@ -815,12 +857,27 @@ public sealed partial class GameSelector : UserControl
 
         SyncSelection();
 
-        Border_FullBackground.Opacity = 1;
-        Border_FullBackground.IsHitTestVisible = true;
-        Border_FullBackground.Visibility = Visibility.Visible;
-        GameIconsHoverStrip.IsHitTestVisible = false;
-        ApplyGameIconsAreaPlacement(inSwitcher: true);
-        GameIconsAreaVisible = true;
+        _carHeroDecodedSource = null;
+        _carHeroPreloadedIndex = -1;
+        if (_carouselMode && GameBizDisplays is { Count: > 0 } displays)
+        {
+            int index = CarDisplayIndexOfCurrent();
+            ImageSource? source = ResolveSwitcherHeroArt(index, displays[index].EffectivePanoramaArt);
+            if (source is BitmapImage bmp && bmp.UriSource is Uri uri && uri.IsFile && File.Exists(uri.LocalPath))
+            {
+                var decoded = new BitmapImage();
+                try
+                {
+                    using FileStream stream = File.OpenRead(uri.LocalPath);
+                    await decoded.SetSourceAsync(stream.AsRandomAccessStream());
+                    _carHeroDecodedSource = decoded;
+                    _carHeroPreloadedIndex = index;
+                }
+                catch { }
+            }
+            CarHeroImage.Source = _carHeroDecodedSource ?? source;
+            CarHeroImage.UpdateLayout();
+        }
 
         _cardsOpen = false;
         CardsStage.Visibility = Visibility.Collapsed;
@@ -843,6 +900,25 @@ public sealed partial class GameSelector : UserControl
             PanoReload();
         }
 
+        if (_carouselMode)
+        {
+
+            Border_FullBackground.OpacityTransition = null;
+            Border_FullBackground.Visibility = Visibility.Visible;
+            Border_FullBackground.Opacity = 1;
+            Border_FullBackground.UpdateLayout();
+        }
+        else
+        {
+            Border_FullBackground.OpacityTransition = new ScalarTransition();
+            Border_FullBackground.Opacity = 1;
+            Border_FullBackground.Visibility = Visibility.Visible;
+        }
+        Border_FullBackground.IsHitTestVisible = true;
+        GameIconsHoverStrip.IsHitTestVisible = false;
+        ApplyGameIconsAreaPlacement(inSwitcher: true);
+        GameIconsAreaVisible = true;
+
         ApplyBottomLeftEntries();
 
         Border_FullBackground.UpdateLayout();
@@ -855,6 +931,8 @@ public sealed partial class GameSelector : UserControl
     {
         IsFullBackgroundOpen = false;
         GameIconsHoverStrip.IsHitTestVisible = true;
+
+        Border_FullBackground.OpacityTransition = new ScalarTransition();
         Border_FullBackground.Opacity = 0;
         Border_FullBackground.IsHitTestVisible = false;
         _cardsOpen = false;

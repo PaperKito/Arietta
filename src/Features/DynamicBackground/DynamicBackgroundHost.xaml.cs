@@ -2,6 +2,7 @@
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using System;
 using System.IO;
 using System.Threading;
@@ -87,6 +88,8 @@ public sealed partial class DynamicBackgroundHost : UserControl
 
     public bool IsPlaying => _player is not null
                              && Image_Video.Visibility == Visibility.Visible;
+
+    public ImageSource? CurrentFrameSource => _videoImageSource;
 
     public bool IsPaused => _pausedByUser;
 

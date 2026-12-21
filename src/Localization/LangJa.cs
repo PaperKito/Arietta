@@ -143,6 +143,14 @@ internal static class LangJa
         ["GachaLogPage_RefetchFromCloudGame"] = "クラウドゲームから再取得",
 
         ["GameUpdate_PredownloadTitle"] = "新バージョン {0} を事前ダウンロード",
+        ["GameUpdate_VersionSuffix"] = " ",
+        ["GameUpdate_DownloadScope"] = "ダウンロード内容",
+        ["GameUpdate_ScopeFull"] = "フル",
+        ["GameUpdate_ScopeLite"] = "ライト",
+        ["GameUpdate_ScopeFullDesc"] = "すべてのマップリソースをダウンロード。残りのストーリーは進行に応じて自動ダウンロードされます。",
+        ["GameUpdate_ScopeLiteDesc"] = "起動に必要なリソースのみダウンロード。残りのシナリオは進行に応じて自動ダウンロードされます。",
+        ["GameUpdate_DownloadSize"] = "ダウンロードサイズ ",
+        ["GameUpdate_FinalPackageSize"] = "最終パッケージサイズ ",
 
         ["GameUpdate_ApplyingProgress"] = "アップデートを展開中 {0} / {1}",
         ["GameUpdate_AppliedBytes"] = "展開済み",
@@ -269,6 +277,8 @@ internal static class LangJa
         ["KuroAccount_UsbDesc"] = "USB ケーブルでスマホを接続し USB デバッグを有効にしてください。スマホでクロBBSアプリを開き「データ端末」または「育成計算ツール」ページに入ってから「取得開始」をタップすると、ツールが自動的に token と did を取得します。adb.exe が必要です（",
         ["KuroAccount_UsbDescTail"] = " 公式ページからダウンロードできます）。",
         ["KuroAccount_UsbVerWarn"] = "⚠ 新バージョンのクロBBSアプリではこの取得方法は利用できません。旧バージョンをお使いください。",
+        ["KuroAccount_UsbVerTip"] = "最新バージョンのクロBBSをどうしても使いたい場合は、",
+        ["KuroAccount_UsbVerTipLink"] = "特別版",
         ["KuroAccount_AdbPlaceholder"] = "adb.exe のパス（空欄で PATH を使用）",
         ["KuroAccount_ApplyAdb"] = "適用",
         ["KuroAccount_SelectDevice"] = "デバイスを選択",

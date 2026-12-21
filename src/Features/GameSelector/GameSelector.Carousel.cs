@@ -110,7 +110,9 @@ public sealed partial class GameSelector
         _carIndex = index;
         GameBizDisplay display = displays[index];
 
-        CarHeroImage.Source = display.EffectivePanoramaArt;
+        CarHeroImage.Source = _carHeroPreloadedIndex == index && _carHeroDecodedSource is not null
+            ? _carHeroDecodedSource
+            : ResolveSwitcherHeroArt(index, display.EffectivePanoramaArt);
 
         SetTopLeftLogo(display.ShowTopLeftLogo ? display.Logo : null);
         ShowCarLogo = display.ShowTopLeftLogo;

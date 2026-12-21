@@ -143,6 +143,14 @@ internal static class LangHant
         ["GachaLogPage_RefetchFromCloudGame"] = "重新從雲端遊戲取得",
 
         ["GameUpdate_PredownloadTitle"] = "預先下載新版本 {0}",
+        ["GameUpdate_VersionSuffix"] = " ",
+        ["GameUpdate_DownloadScope"] = "下載資源",
+        ["GameUpdate_ScopeFull"] = "全量",
+        ["GameUpdate_ScopeLite"] = "精簡",
+        ["GameUpdate_ScopeFullDesc"] = "下載全部地圖資源，剩餘劇情資源將在進入遊戲後按帳號進度自動下載",
+        ["GameUpdate_ScopeLiteDesc"] = "僅下載啟動遊戲所需資源，剩餘場景、劇情資源將在進入遊戲後按帳號進度自動下載",
+        ["GameUpdate_DownloadSize"] = "下載大小 ",
+        ["GameUpdate_FinalPackageSize"] = "最終包大小 ",
 
         ["GameUpdate_ApplyingProgress"] = "正在解壓縮更新 {0} / {1}",
         ["GameUpdate_AppliedBytes"] = "已解壓",
@@ -268,6 +276,8 @@ internal static class LangHant
         ["KuroAccount_UsbDesc"] = "用傳輸線連接手機並開啟 USB 偵錯：在手機上開啟庫街區 App 並進入「資料終端」或「養成計算器」，然後點擊「開始擷取」，工具會自動擷取 token 和 did。需提供 adb.exe（可從 ",
         ["KuroAccount_UsbDescTail"] = " 官方頁面下載）。",
         ["KuroAccount_UsbVerWarn"] = "⚠ 新版庫街區 App 已不可用此方式擷取，請使用舊版本。",
+        ["KuroAccount_UsbVerTip"] = "如果你一定要使用最新版本的庫街區，需使用",
+        ["KuroAccount_UsbVerTipLink"] = "特別版本",
         ["KuroAccount_AdbPlaceholder"] = "adb.exe 路徑（留空則使用 PATH）",
         ["KuroAccount_ApplyAdb"] = "套用",
         ["KuroAccount_SelectDevice"] = "選擇裝置",

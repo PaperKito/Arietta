@@ -42,6 +42,8 @@ public sealed partial class MainView : UserControl
         CurrentGameBiz = GameSelectorControl.CurrentGameBiz ?? GameBiz.WutheringWavesGlobal;
         CurrentGameEntry = GameSelectorControl.CurrentGameEntry ?? GameRegistry.GetEntry(CurrentGameBiz);
 
+        GameSelectorControl.HomeVideoFrameSource = () => DynamicBgHost.CurrentFrameSource;
+
         ApplyPackStrings();
 
         UpdateNavVisibility();
@@ -222,7 +224,9 @@ public sealed partial class MainView : UserControl
         GameEntry entry = CurrentGameEntry ?? GameRegistry.GetEntry(CurrentGameBiz);
         NavigationViewItem_Launcher.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
 
-        bool packHasSettings = entry.Pack?.Settings is not null || entry.Pack?.SettingsProvider is not null;
+        bool packHasSettings = entry.Pack?.Settings is not null || entry.Pack?.SettingsProvider is not null
+            || (entry.Pack is { } settingsPack
+                && Features.PluginHost.PluginLoader.ForPack(settingsPack.PluginId)?.ResolveContentType("game-settings") is not null);
         NavigationViewItem_GameSetting.Visibility = has && (!external || packHasSettings)
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -261,7 +265,7 @@ public sealed partial class MainView : UserControl
         }
         if (CurrentGameEntry?.IsExternal == true
             && CurrentGameEntry.Pack is { } pack
-            && Features.PluginHost.PluginLoader.ForPack(pack.Id) is { } plugin
+            && Features.PluginHost.PluginLoader.ForPack(pack.PluginId) is { } plugin
             && plugin.GetMainNavItems() is { } items)
         {
             foreach (Arietta.PluginApi.PluginMainNavItem mi in items)
@@ -327,7 +331,7 @@ public sealed partial class MainView : UserControl
                 {
                     Type? pluginPage = CurrentGameEntry?.IsExternal == true
                         && CurrentGameEntry.Pack is { } pluginPack
-                        && Features.PluginHost.PluginLoader.ForPack(pluginPack.Id) is { } navPlugin
+                        && Features.PluginHost.PluginLoader.ForPack(pluginPack.PluginId) is { } navPlugin
                             ? navPlugin.ResolveContentType(tag)
                             : null;
                     if (pluginPage is not null)
@@ -360,6 +364,7 @@ public sealed partial class MainView : UserControl
         if (page == typeof(GameSettingPage) && CurrentGameEntry?.IsExternal == true)
         {
             page = typeof(Features.GamePacks.PackSettingsPage);
+            param = null;
         }
 
         if (page == typeof(KuroBbsPage)

@@ -167,6 +167,14 @@ internal static class LangEn
         ["GachaLogPage_ExportFormatCsv"] = "CSV (.csv)",
 
         ["GameUpdate_PredownloadTitle"] = "Pre-download new version {0}",
+        ["GameUpdate_VersionSuffix"] = " ",
+        ["GameUpdate_DownloadScope"] = "Download content",
+        ["GameUpdate_ScopeFull"] = "Full",
+        ["GameUpdate_ScopeLite"] = "Lite",
+        ["GameUpdate_ScopeFullDesc"] = "Download all map resources. Remaining story content downloads automatically as you progress.",
+        ["GameUpdate_ScopeLiteDesc"] = "Download only resources needed to launch. Remaining scenes and story content download automatically as you progress.",
+        ["GameUpdate_DownloadSize"] = "Download size ",
+        ["GameUpdate_FinalPackageSize"] = "Final package size ",
 
         ["GameUpdate_ApplyingProgress"] = "Extracting update {0} / {1}",
         ["GameUpdate_AppliedBytes"] = "Extracted",
@@ -212,6 +220,8 @@ internal static class LangEn
         ["KuroAccount_UsbDesc"] = "Connect the phone with a USB cable and enable USB debugging: open the Kuro BBS app on the phone and go to the 'Data Terminal' or 'Growth Calculator' page, then tap 'Start Capture' and the tool captures the token and did automatically. Requires adb.exe (download it from the ",
         ["KuroAccount_UsbDescTail"] = " official page).",
         ["KuroAccount_UsbVerWarn"] = "⚠ The new version of the Kuro BBS app no longer works with this capture method; please use an older version.",
+        ["KuroAccount_UsbVerTip"] = "If you must use the latest version of Kuro BBS, use the ",
+        ["KuroAccount_UsbVerTipLink"] = "special build",
         ["KuroAccount_AdbPlaceholder"] = "adb.exe path (leave empty to use PATH)",
         ["KuroAccount_ApplyAdb"] = "Apply",
         ["KuroAccount_SelectDevice"] = "Select Device",

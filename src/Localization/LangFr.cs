@@ -143,6 +143,14 @@ internal static class LangFr
         ["GachaLogPage_RefetchFromCloudGame"] = "Récupérer à nouveau depuis le cloud gaming",
 
         ["GameUpdate_PredownloadTitle"] = "Pré-télécharger la nouvelle version {0}",
+        ["GameUpdate_VersionSuffix"] = " ",
+        ["GameUpdate_DownloadScope"] = "Contenu du téléchargement",
+        ["GameUpdate_ScopeFull"] = "Complet",
+        ["GameUpdate_ScopeLite"] = "Réduit",
+        ["GameUpdate_ScopeFullDesc"] = "Télécharger toutes les ressources de carte. Le reste se télécharge automatiquement selon la progression.",
+        ["GameUpdate_ScopeLiteDesc"] = "Télécharger uniquement les ressources nécessaires au lancement. Le reste se télécharge automatiquement.",
+        ["GameUpdate_DownloadSize"] = "Taille du téléchargement ",
+        ["GameUpdate_FinalPackageSize"] = "Taille finale du package ",
 
         ["GameUpdate_ApplyingProgress"] = "Extraction de la mise à jour {0} / {1}",
         ["GameUpdate_AppliedBytes"] = "Extrait",
@@ -286,6 +294,8 @@ internal static class LangFr
         ["KuroAccount_UsbDesc"] = "Connectez le téléphone par câble USB et activez le débogage USB : ouvrez l'application Kuro BBS sur le téléphone et accédez à la page « Terminal de données » ou « Calculateur de développement », puis appuyez sur « Démarrer la capture » ; l'outil capture automatiquement le token et le did. Nécessite adb.exe (téléchargeable depuis la ",
         ["KuroAccount_UsbDescTail"] = " page officielle).",
         ["KuroAccount_UsbVerWarn"] = "⚠ La nouvelle version de l'application Kuro BBS ne prend plus en charge cette méthode de capture ; veuillez utiliser une version antérieure.",
+        ["KuroAccount_UsbVerTip"] = "Si vous devez absolument utiliser la dernière version de Kuro BBS, utilisez la ",
+        ["KuroAccount_UsbVerTipLink"] = "version spéciale",
         ["KuroAccount_AdbPlaceholder"] = "Chemin d'adb.exe (laisser vide pour utiliser le PATH)",
         ["KuroAccount_ApplyAdb"] = "Appliquer",
         ["KuroAccount_SelectDevice"] = "Sélectionner l'appareil",

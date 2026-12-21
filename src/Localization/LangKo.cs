@@ -143,6 +143,14 @@ internal static class LangKo
         ["GachaLogPage_RefetchFromCloudGame"] = "클라우드 게임에서 다시 가져오기",
 
         ["GameUpdate_PredownloadTitle"] = "새 버전 {0} 사전 다운로드",
+        ["GameUpdate_VersionSuffix"] = " ",
+        ["GameUpdate_DownloadScope"] = "다운로드 콘텐츠",
+        ["GameUpdate_ScopeFull"] = "전체",
+        ["GameUpdate_ScopeLite"] = "간소화",
+        ["GameUpdate_ScopeFullDesc"] = "모든 맵 리소스를 다운로드합니다. 나머지 스토리는 진행에 따라 자동 다운로드됩니다.",
+        ["GameUpdate_ScopeLiteDesc"] = "게임 실행에 필요한 리소스만 다운로드합니다. 나머지는 진행에 따라 자동 다운로드됩니다.",
+        ["GameUpdate_DownloadSize"] = "다운로드 크기 ",
+        ["GameUpdate_FinalPackageSize"] = "최종 패키지 크기 ",
 
         ["GameUpdate_ApplyingProgress"] = "업데이트 압축 해제 중 {0} / {1}",
         ["GameUpdate_AppliedBytes"] = "압축 해제됨",
@@ -286,6 +294,8 @@ internal static class LangKo
         ["KuroAccount_UsbDesc"] = "USB 케이블로 휴대폰을 연결하고 USB 디버깅을 켜세요. 휴대폰에서 쿠로 BBS 앱을 열고 '데이터 터미널' 또는 '육성 계산기' 페이지에 진입한 뒤 '캡처 시작'을 누르면 도구가 토큰과 did를 자동으로 캡처합니다. adb.exe가 필요합니다(",
         ["KuroAccount_UsbDescTail"] = " 공식 페이지에서 다운로드).",
         ["KuroAccount_UsbVerWarn"] = "⚠ 새 버전의 쿠로 BBS 앱에서는 이 캡처 방식을 사용할 수 없습니다. 이전 버전을 사용해 주세요.",
+        ["KuroAccount_UsbVerTip"] = "최신 버전의 쿠로 BBS를 꼭 사용해야 한다면 ",
+        ["KuroAccount_UsbVerTipLink"] = "특별 버전",
         ["KuroAccount_AdbPlaceholder"] = "adb.exe 경로 (비우면 PATH 사용)",
         ["KuroAccount_ApplyAdb"] = "적용",
         ["KuroAccount_SelectDevice"] = "기기 선택",

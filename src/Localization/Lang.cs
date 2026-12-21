@@ -270,6 +270,8 @@ public sealed class Lang : INotifyPropertyChanged
     public string KuroAccount_UsbDesc => T();
     public string KuroAccount_UsbDescTail => T();
     public string KuroAccount_UsbVerWarn => T();
+    public string KuroAccount_UsbVerTip => T();
+    public string KuroAccount_UsbVerTipLink => T();
     public string KuroAccount_AdbPlaceholder => T();
     public string KuroAccount_ApplyAdb => T();
     public string KuroAccount_SelectDevice => T();
@@ -428,6 +430,16 @@ public sealed class Lang : INotifyPropertyChanged
     public string GameUpdate_PredownloadButton => T();
     public string GameUpdate_ContinuePredownload => T();
     public string GameUpdate_PredownloadTitle => T();
+
+    public string GameUpdate_VersionSuffix => T();
+
+    public string GameUpdate_DownloadScope => T();
+    public string GameUpdate_ScopeFull => T();
+    public string GameUpdate_ScopeLite => T();
+    public string GameUpdate_ScopeFullDesc => T();
+    public string GameUpdate_ScopeLiteDesc => T();
+    public string GameUpdate_DownloadSize => T();
+    public string GameUpdate_FinalPackageSize => T();
     public string GameUpdate_PackageSize => T();
     public string GameUpdate_SpaceRequired => T();
     public string GameUpdate_PredownloadedSize => T();

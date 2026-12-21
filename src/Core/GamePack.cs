@@ -37,6 +37,9 @@ public sealed class GamePack
     public string GroupId { get; set; } = "";
 
     [JsonIgnore]
+    public string PluginId => string.IsNullOrWhiteSpace(GroupId) ? Id : GroupId;
+
+    [JsonIgnore]
     public int ServerIndex { get; set; }
 
     [JsonIgnore]

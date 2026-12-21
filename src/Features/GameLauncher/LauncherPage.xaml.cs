@@ -1239,13 +1239,25 @@ public sealed partial class LauncherPage : PageBase
             kind, biz, state.TierName, state.TargetVersion, state.TotalBytes, state.RequiredDiskSpace);
         if (kind == GameUpdateService.UpdateKind.Predownload)
         {
-            var confirm = new PreDownloadDialog(biz, state)
+
+            if (!state.HasStagedProgress)
             {
-                XamlRoot = this.XamlRoot,
-            };
-            if (await confirm.ShowAsync() != ContentDialogResult.None || !confirm.Confirmed)
+                var confirm = new PreDownloadDialog(biz, state)
+                {
+                    XamlRoot = this.XamlRoot,
+                };
+                if (await confirm.ShowAsync() != ContentDialogResult.None || !confirm.Confirmed)
+                {
+                    return;
+                }
+
+                state = state.WithScope(confirm.SelectedScope);
+                GameUpdateService.SavePredownloadScope(biz, state.TargetVersion!, confirm.SelectedScope);
+            }
+            else
             {
-                return;
+                string scope = GameUpdateService.ResolvePredownloadScope(biz, state.TargetVersion!, state.LitePlanInfo is not null);
+                state = state.WithScope(scope);
             }
         }
 
@@ -1279,13 +1291,18 @@ public sealed partial class LauncherPage : PageBase
         }
         if (kind == GameUpdateService.UpdateKind.Predownload)
         {
-            var confirm = new PreDownloadDialog(CurrentGameBiz, state, gameDir)
+
+            if (!state.HasStagedProgress)
             {
-                XamlRoot = this.XamlRoot,
-            };
-            if (await confirm.ShowAsync() != ContentDialogResult.None || !confirm.Confirmed)
-            {
-                return;
+                var confirm = new PreDownloadDialog(CurrentGameBiz, state, gameDir)
+                {
+                    XamlRoot = this.XamlRoot,
+                };
+                if (await confirm.ShowAsync() != ContentDialogResult.None || !confirm.Confirmed)
+                {
+                    return;
+                }
+                state = state.WithScope(confirm.SelectedScope);
             }
             if (!PackGameUpdateService.StartPredownload(entry, state))
             {

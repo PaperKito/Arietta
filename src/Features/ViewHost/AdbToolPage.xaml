@@ -53,6 +53,17 @@
                                            LineHeight="18"
                                            Text="{x:Bind lang:Lang.Instance.KuroAccount_UsbVerWarn, Mode=OneWay}"
                                            TextWrapping="Wrap" />
+                                <TextBlock MaxWidth="380"
+                                           FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           IsTextScaleFactorEnabled="False"
+                                           LineHeight="18"
+                                           TextWrapping="Wrap">
+                                    <Run Text="{x:Bind lang:Lang.Instance.KuroAccount_UsbVerTip, Mode=OneWay}" />
+                                    <Hyperlink NavigateUri="https://github.com/PaperKito/KuroBBS-TokenCopy">
+                                        <Run Text="{x:Bind lang:Lang.Instance.KuroAccount_UsbVerTipLink, Mode=OneWay}" />
+                                    </Hyperlink>
+                                </TextBlock>
                             </StackPanel>
                         </Flyout>
                     </Button.Flyout>

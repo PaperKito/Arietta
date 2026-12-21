@@ -85,12 +85,69 @@ public sealed partial class PackSettingsPage : PageBase
 
         try
         {
+
+            if (TryAttachPluginContent())
+            {
+                return;
+            }
             _ = LoadAsync();
         }
         catch (Exception ex)
         {
             AppConfig.GetLogger("GamePack").LogError(ex, "Pack settings page failed");
             ShowError(ex.Message);
+        }
+    }
+
+    private bool TryAttachPluginContent()
+    {
+
+        void Fail(string reason)
+        {
+            AppConfig.GetLogger("GamePack").LogWarning("Pack settings: plugin content not attached: {Reason}", reason);
+        }
+        try
+        {
+            GamePack? pack = ViewHost.MainView.CurrentGameEntry?.Pack;
+            if (pack is null)
+            {
+                Fail("no current pack");
+                return false;
+            }
+            if (PluginContentHost is null || NativeContent is null)
+            {
+                Fail("shell content hosts missing in XAML");
+                return false;
+            }
+            var plugin = Arietta.Features.PluginHost.PluginLoader.ForPack(pack.PluginId);
+            Type? pageType = plugin?.ResolveContentType("game-settings");
+            if (plugin is null)
+            {
+                Fail($"no plugin loaded for pack {pack.PluginId}");
+                return false;
+            }
+            if (pageType is null)
+            {
+                Fail("plugin does not declare game-settings content page");
+                return false;
+            }
+            object page = Activator.CreateInstance(pageType)
+                ?? throw new InvalidOperationException($"Cannot create pack content page {pageType.FullName}");
+            PluginContentHost.Content = page;
+            NativeContent.Visibility = Visibility.Collapsed;
+            PluginContentHost.Visibility = Visibility.Visible;
+            if (page is Arietta.PluginApi.IPluginPageInitialize init)
+            {
+                _ = init.InitializeAsync();
+            }
+            AppConfig.GetLogger("GamePack").LogInformation(
+                "Pack settings: attached plugin content page {Type}", pageType.FullName);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppConfig.GetLogger("GamePack").LogError(ex, "Attach pack settings content failed");
+            return false;
         }
     }
 
@@ -106,7 +163,7 @@ public sealed partial class PackSettingsPage : PageBase
             GamePack? pack = ViewHost.MainView.CurrentGameEntry?.Pack;
 
             bool pluginOwnsModel = pack is not null
-                && Arietta.Features.PluginHost.PluginLoader.ForPack(pack.Id)?.Handles("settings-model") == true;
+                && Arietta.Features.PluginHost.PluginLoader.ForPack(pack.PluginId)?.Handles("settings-model") == true;
             if (pack is null || (pack.Settings is null && pack.SettingsProvider is null && !pluginOwnsModel))
             {
                 ShowError(Lang.Instance.GamePackPage_SettingsEmpty);

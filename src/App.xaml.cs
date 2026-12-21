@@ -66,6 +66,8 @@ public partial class App : Application
         }
 
         Features.GamePacks.GamePackService.Reload();
+
+        Arietta.PluginApi.PluginHostServices.SetToast(new Features.PluginHost.HostPackToast());
         m_MainWindow = new MainWindow();
         m_MainWindow.Activate();
 

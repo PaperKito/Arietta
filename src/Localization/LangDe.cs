@@ -143,6 +143,14 @@ internal static class LangDe
         ["GachaLogPage_RefetchFromCloudGame"] = "Erneut aus Cloud-Gaming abrufen",
 
         ["GameUpdate_PredownloadTitle"] = "Neue Version {0} vorab herunterladen",
+        ["GameUpdate_VersionSuffix"] = " ",
+        ["GameUpdate_DownloadScope"] = "Downloadinhalt",
+        ["GameUpdate_ScopeFull"] = "Vollständig",
+        ["GameUpdate_ScopeLite"] = "Reduziert",
+        ["GameUpdate_ScopeFullDesc"] = "Alle Kartenressourcen herunterladen. Restliche Story-Inhalte werden automatisch mit dem Fortschritt geladen.",
+        ["GameUpdate_ScopeLiteDesc"] = "Nur zum Start benötigte Ressourcen herunterladen. Rest wird automatisch geladen.",
+        ["GameUpdate_DownloadSize"] = "Downloadgröße ",
+        ["GameUpdate_FinalPackageSize"] = "Endgültige Paketgröße ",
 
         ["GameUpdate_ApplyingProgress"] = "Update wird entpackt {0} / {1}",
         ["GameUpdate_AppliedBytes"] = "Entpackt",
@@ -286,6 +294,8 @@ internal static class LangDe
         ["KuroAccount_UsbDesc"] = "Verbinde das Telefon per USB-Kabel und aktiviere USB-Debugging: Öffne auf dem Telefon die Kuro-BBS-App und rufe die Seite „Datenterminal“ oder „Entwicklungsrechner“ auf, tippe dann auf „Erfassung starten“ – das Tool erfasst Token und did automatisch. adb.exe erforderlich (herunterladbar von der ",
         ["KuroAccount_UsbDescTail"] = " offiziellen Seite).",
         ["KuroAccount_UsbVerWarn"] = "⚠ Die neue Version der Kuro-BBS-App unterstützt diese Erfassungsmethode nicht mehr; bitte eine ältere Version verwenden.",
+        ["KuroAccount_UsbVerTip"] = "Wenn du unbedingt die neueste Version von Kuro BBS verwenden musst, nutze die ",
+        ["KuroAccount_UsbVerTipLink"] = "Spezialversion",
         ["KuroAccount_AdbPlaceholder"] = "adb.exe-Pfad (leer lassen für PATH)",
         ["KuroAccount_ApplyAdb"] = "Anwenden",
         ["KuroAccount_SelectDevice"] = "Gerät auswählen",

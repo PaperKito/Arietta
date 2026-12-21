@@ -15,50 +15,155 @@
         <x:Double x:Key="ContentDialogMaxWidth">1200</x:Double>
         <Thickness x:Key="ContentDialogPadding">0</Thickness>
         <StaticResource x:Key="ContentDialogSmokeFill" ResourceKey="ControlFillColorTransparentBrush" />
+        <StaticResource x:Key="ContentDialogTopOverlay" ResourceKey="ControlFillColorTransparentBrush" />
     </ContentDialog.Resources>
 
-    <Grid Width="400" Padding="24">
-
+    <Grid Width="640" Padding="24">
         <StackPanel>
 
-            <TextBlock FontSize="18"
-                       FontWeight="Bold"
+            <StackPanel Orientation="Horizontal">
+                <TextBlock FontSize="18"
+                           FontWeight="Bold"
+                           IsTextScaleFactorEnabled="False">
+                    <Run Text="{x:Bind TitleText}" />
+                    <Run Text="{x:Bind VersionText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="15" />
+                </TextBlock>
+                <Border Margin="10,0,0,0"
+                        VerticalAlignment="Center"
+                        Padding="7,3"
+                        Background="{ThemeResource DateTimePickerFlyoutButtonBackgroundPointerOver}"
+                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="11"
+                        Visibility="{x:Bind TierVisible}">
+                    <TextBlock FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               IsTextScaleFactorEnabled="False"
+                               Text="{x:Bind TierNameText}" />
+                </Border>
+            </StackPanel>
+
+            <TextBlock Margin="0,20,0,0"
+                       FontSize="12"
+                       FontWeight="SemiBold"
                        IsTextScaleFactorEnabled="False"
-                       Text="{x:Bind TitleText}" />
+                       Text="{x:Bind lang:Lang.Instance.GameUpdate_DownloadScope, Mode=OneWay}"
+                       Visibility="{x:Bind ScopeVisible}" />
+            <Grid Margin="0,10,0,0" Visibility="{x:Bind ScopeVisible}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
 
-            <Border Margin="0,20,0,0"
-                    Padding="12,8"
+                <Border x:Name="CardFull"
+                        Grid.Column="0"
+                        Margin="0,0,6,0"
+                        Padding="14,13"
+                        Background="{ThemeResource DateTimePickerFlyoutButtonBackgroundPointerOver}"
+                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="7"
+                        Tapped="Full_Click">
+                    <StackPanel>
+                        <Grid>
+                            <TextBlock FontSize="14"
+                                       FontWeight="Bold"
+                                       IsTextScaleFactorEnabled="False"
+                                       Text="{x:Bind lang:Lang.Instance.GameUpdate_ScopeFull, Mode=OneWay}" />
+                            <TextBlock HorizontalAlignment="Right"
+                                       FontSize="15"
+                                       FontWeight="Bold"
+                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                       IsTextScaleFactorEnabled="False"
+                                       Text="{x:Bind FullSizeText}" />
+                        </Grid>
+                        <TextBlock Margin="0,10,0,0"
+                                   FontSize="11"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   IsTextScaleFactorEnabled="False"
+                                   Text="{x:Bind lang:Lang.Instance.GameUpdate_ScopeFullDesc, Mode=OneWay}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="CardLite"
+                        Grid.Column="1"
+                        Margin="6,0,0,0"
+                        Padding="14,13"
+                        Background="{ThemeResource DateTimePickerFlyoutButtonBackgroundPointerOver}"
+                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="7"
+                        Tapped="Lite_Click">
+                    <StackPanel>
+                        <Grid>
+                            <TextBlock FontSize="14"
+                                       FontWeight="Bold"
+                                       IsTextScaleFactorEnabled="False"
+                                       Text="{x:Bind lang:Lang.Instance.GameUpdate_ScopeLite, Mode=OneWay}" />
+                            <TextBlock HorizontalAlignment="Right"
+                                       FontSize="15"
+                                       FontWeight="Bold"
+                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                       IsTextScaleFactorEnabled="False"
+                                       Text="{x:Bind LiteSizeText}" />
+                        </Grid>
+                        <TextBlock Margin="0,10,0,0"
+                                   FontSize="11"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   IsTextScaleFactorEnabled="False"
+                                   Text="{x:Bind lang:Lang.Instance.GameUpdate_ScopeLiteDesc, Mode=OneWay}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Border Margin="0,16,0,0"
+                    Padding="13,10"
                     Background="{ThemeResource DateTimePickerFlyoutButtonBackgroundPointerOver}"
-                    CornerRadius="8">
-                <StackPanel Spacing="8">
-                    <TextBlock FontSize="12"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               IsTextScaleFactorEnabled="False">
-                        <Run Text="{x:Bind SizeLabel}" />
-                        <Run Text="{x:Bind PackageSizeText}" />
-                    </TextBlock>
-
-                    <TextBlock FontSize="12"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               IsTextScaleFactorEnabled="False"
-                               Visibility="{x:Bind TierVisible}">
-                        <Run Text="{x:Bind lang:Lang.Instance.GameLauncherSettingDialog_ResourceTier, Mode=OneWay}" />
-                        <Run Text="{x:Bind TierNameText}" />
-                    </TextBlock>
-
-                    <TextBlock FontSize="12"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               IsTextScaleFactorEnabled="False"
-                               Visibility="{x:Bind StagedVisible}">
-                        <Run Text="{x:Bind lang:Lang.Instance.GameUpdate_PredownloadedSize, Mode=OneWay}" />
-                        <Run Text="{x:Bind PredownloadedSizeText}" />
-                    </TextBlock>
-                    <TextBlock FontSize="12"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               IsTextScaleFactorEnabled="False">
-                        <Run Text="{x:Bind lang:Lang.Instance.InstallGameDialog_SpaceAvailable, Mode=OneWay}" />
-                        <Run Text="{x:Bind AvailableSpaceText}" />
-                    </TextBlock>
+                    CornerRadius="7">
+                <StackPanel Spacing="7">
+                    <Grid Visibility="{x:Bind DownloadVisible}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextScaleFactorEnabled="False" Text="{x:Bind lang:Lang.Instance.GameUpdate_DownloadSize, Mode=OneWay}" />
+                        <TextBlock Grid.Column="1" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold" IsTextScaleFactorEnabled="False" Text="{x:Bind DownloadSizeText}" />
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextScaleFactorEnabled="False" Text="{x:Bind SizeLabelText}" />
+                        <TextBlock Grid.Column="1" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold" IsTextScaleFactorEnabled="False" Text="{x:Bind RequiredSizeText}" />
+                    </Grid>
+                    <Grid Visibility="{x:Bind StagedVisible}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextScaleFactorEnabled="False" Text="{x:Bind lang:Lang.Instance.GameUpdate_PredownloadedSize, Mode=OneWay}" />
+                        <TextBlock Grid.Column="1" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold" IsTextScaleFactorEnabled="False" Text="{x:Bind StagedSizeText}" />
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextScaleFactorEnabled="False" Text="{x:Bind lang:Lang.Instance.InstallGameDialog_SpaceAvailable, Mode=OneWay}" />
+                        <TextBlock Grid.Column="1" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold" Foreground="{x:Bind AvailableBrush}" IsTextScaleFactorEnabled="False" Text="{x:Bind AvailableSpaceText}" />
+                    </Grid>
+                    <Grid Visibility="{x:Bind FinalVisible}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextScaleFactorEnabled="False" Text="{x:Bind lang:Lang.Instance.GameUpdate_FinalPackageSize, Mode=OneWay}" />
+                        <TextBlock Grid.Column="1" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" IsTextScaleFactorEnabled="False" Text="{x:Bind FinalSizeText}" />
+                    </Grid>
                 </StackPanel>
             </Border>
 
@@ -70,21 +175,21 @@
                        TextWrapping="Wrap"
                        Visibility="{x:Bind ErrorMessage, Converter={StaticResource ObjectToVisibilityConverter}}" />
 
-            <Button x:Name="Button_StartPredownload"
-                    Margin="0,20,0,0"
-                    HorizontalAlignment="Right"
-                    Command="{x:Bind StartPredownloadCommand}"
-                    Content="{x:Bind StartButtonText}"
-                    FontSize="14"
-                    IsEnabled="{x:Bind CanStart}"
-                    IsTextScaleFactorEnabled="False"
-                    Style="{ThemeResource AccentButtonStyle}" />
-
+            <Grid Margin="0,20,0,0">
+                <Button HorizontalAlignment="Right"
+                        MinWidth="120"
+                        Command="{x:Bind StartPredownloadCommand}"
+                        Content="{x:Bind StartButtonText}"
+                        FontSize="13"
+                        IsEnabled="{x:Bind CanStart}"
+                        IsTextScaleFactorEnabled="False"
+                        Style="{ThemeResource AccentButtonStyle}" />
+            </Grid>
         </StackPanel>
 
         <Button Width="32"
                 Height="32"
-                Margin="-20"
+                Margin="-8,-8,0,0"
                 Padding="0"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Top"
@@ -94,9 +199,7 @@
                 Style="{ThemeResource DateTimePickerFlyoutButtonStyle}">
             <FontIcon FontSize="16"
                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                      Glyph="&#xE711;"
-                      IsTextScaleFactorEnabled="False" />
+                      Glyph="&#xE711;" />
         </Button>
-
     </Grid>
 </ContentDialog>

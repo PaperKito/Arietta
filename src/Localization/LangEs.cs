@@ -143,6 +143,14 @@ internal static class LangEs
         ["GachaLogPage_RefetchFromCloudGame"] = "Volver a obtener del juego en la nube",
 
         ["GameUpdate_PredownloadTitle"] = "Predescargar la nueva versión {0}",
+        ["GameUpdate_VersionSuffix"] = " ",
+        ["GameUpdate_DownloadScope"] = "Contenido de descarga",
+        ["GameUpdate_ScopeFull"] = "Completo",
+        ["GameUpdate_ScopeLite"] = "Reducido",
+        ["GameUpdate_ScopeFullDesc"] = "Descarga todos los recursos del mapa. El resto se descarga automáticamente según tu progreso.",
+        ["GameUpdate_ScopeLiteDesc"] = "Descarga solo los recursos necesarios para iniciar. El resto se descarga automáticamente.",
+        ["GameUpdate_DownloadSize"] = "Tamaño de descarga ",
+        ["GameUpdate_FinalPackageSize"] = "Tamaño final del paquete ",
 
         ["GameUpdate_ApplyingProgress"] = "Extrayendo la actualización {0} / {1}",
         ["GameUpdate_AppliedBytes"] = "Extraído",
@@ -286,6 +294,8 @@ internal static class LangEs
         ["KuroAccount_UsbDesc"] = "Conecta el teléfono con un cable USB y activa la depuración USB: abre la app de Kuro BBS en el teléfono y entra en la página «Terminal de datos» o «Calculadora de desarrollo», luego pulsa «Iniciar captura» y la herramienta capturará automáticamente el token y el did. Se necesita adb.exe (descárgalo desde la ",
         ["KuroAccount_UsbDescTail"] = " página oficial).",
         ["KuroAccount_UsbVerWarn"] = "⚠ La nueva versión de la app de Kuro BBS ya no funciona con este método de captura; usa una versión anterior.",
+        ["KuroAccount_UsbVerTip"] = "Si necesitas usar la última versión de Kuro BBS, usa la ",
+        ["KuroAccount_UsbVerTipLink"] = "versión especial",
         ["KuroAccount_AdbPlaceholder"] = "Ruta de adb.exe (déjalo vacío para usar el PATH)",
         ["KuroAccount_ApplyAdb"] = "Aplicar",
         ["KuroAccount_SelectDevice"] = "Seleccionar dispositivo",

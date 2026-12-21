@@ -15,6 +15,11 @@
             <RowDefinition Height="60" />
         </Grid.RowDefinitions>
 
+        <Grid x:Name="NativeContent" Grid.RowSpan="2">
+        <Grid.RowDefinitions>
+            <RowDefinition />
+            <RowDefinition Height="60" />
+        </Grid.RowDefinitions>
         <ScrollViewer VerticalScrollBarVisibility="Auto"
                       Padding="0,0,12,0"
                       Style="{StaticResource PageContentScrollViewerStyle}">
@@ -59,6 +64,11 @@
                            TextTrimming="WordEllipsis" />
             </StackPanel>
         </Grid>
+        </Grid>
 
+        <ContentControl x:Name="PluginContentHost" Grid.RowSpan="2"
+                        Visibility="Collapsed"
+                        HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
     </Grid>
 </mf:PageBase>

@@ -194,6 +194,8 @@ public sealed partial class GameSelector
             TextTrimming = TextTrimming.CharacterEllipsis,
             IsTextScaleFactorEnabled = false,
         };
+
+        AttachTrimmedToolTip(name, game.GameName);
         var company = new TextBlock
         {
 
@@ -284,6 +286,22 @@ public sealed partial class GameSelector
         layout.Children.Add(pathBlock);
 
         return new Border { Child = layout };
+    }
+
+    private static void AttachTrimmedToolTip(TextBlock block, string fullText)
+    {
+        if (string.IsNullOrEmpty(fullText)) return;
+        ToolTipService.SetToolTip(block, null);
+        long token = block.RegisterPropertyChangedCallback(
+            TextBlock.IsTextTrimmedProperty,
+            (sender, _) =>
+            {
+                var tb = (TextBlock)sender;
+                ToolTipService.SetToolTip(tb, tb.IsTextTrimmed ? fullText : null);
+            });
+        block.Unloaded += (_, _) => block.UnregisterPropertyChangedCallback(TextBlock.IsTextTrimmedProperty, token);
+
+        block.Loaded += (_, _) => ToolTipService.SetToolTip(block, block.IsTextTrimmed ? fullText : null);
     }
 
 }

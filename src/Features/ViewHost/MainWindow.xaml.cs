@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Animation;
 using Arietta.Frameworks;
 using Arietta.Localization;
+using Vanara.PInvoke;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -82,6 +83,7 @@ public sealed partial class MainWindow : WindowEx
         AdaptTitleBarButtonColorToActuallTheme();
         SetDragRectangles(new RectInt32(0, 0, 100000, (int)(48 * UIScale)));
 
+        SetWindowIcon();
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.IsMaximizable = false;
@@ -104,6 +106,22 @@ public sealed partial class MainWindow : WindowEx
             }
             App.Current.ExitApp();
         };
+    }
+
+    private void SetWindowIcon()
+    {
+        try
+        {
+            string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Image", "aria-icon.ico");
+            if (!File.Exists(iconPath)) return;
+            var source = new SafeResourceId(iconPath);
+            const User32.LoadImageOptions flags = User32.LoadImageOptions.LR_LOADFROMFILE | User32.LoadImageOptions.LR_SHARED;
+            nint small = User32.LoadImage(HINSTANCE.NULL, source, User32.LoadImageType.IMAGE_ICON, 16, 16, flags);
+            nint big = User32.LoadImage(HINSTANCE.NULL, source, User32.LoadImageType.IMAGE_ICON, 32, 32, flags);
+            if (small != 0) User32.SendMessage(WindowHandle, (uint)User32.WindowMessage.WM_SETICON, (nint)0, small);
+            if (big != 0) User32.SendMessage(WindowHandle, (uint)User32.WindowMessage.WM_SETICON, (nint)1, big);
+        }
+        catch { }
     }
 
     private bool _closeAsking;

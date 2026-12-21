@@ -320,7 +320,7 @@ public static class GamePackService
         GamePackProvider? provider = pack.Provider;
 
         if ((provider is null || string.IsNullOrWhiteSpace(provider.Command))
-            && Arietta.Features.PluginHost.PluginLoader.ForPack(pack.Id)?.Handles(method) != true)
+            && Arietta.Features.PluginHost.PluginLoader.ForPack(pack.PluginId)?.Handles(method) != true)
         {
             throw new InvalidOperationException("该游戏包没有配置 provider。");
         }
@@ -328,7 +328,7 @@ public static class GamePackService
     }
 
     public static bool CanProvide(GamePack pack, string method)
-        => Arietta.Features.PluginHost.PluginLoader.ForPack(pack.Id)?.Handles(method) == true
+        => Arietta.Features.PluginHost.PluginLoader.ForPack(pack.PluginId)?.Handles(method) == true
            || (pack.Provider is { } p && !string.IsNullOrWhiteSpace(p.Command));
 
     private static (string Code, string Message) ReadProviderError(JsonElement root)
@@ -354,7 +354,7 @@ public static class GamePackService
         object? reqParams, int timeoutSeconds = 30)
     {
 
-        var plugin = Arietta.Features.PluginHost.PluginLoader.ForPack(pack.Id);
+        var plugin = Arietta.Features.PluginHost.PluginLoader.ForPack(pack.PluginId);
         if (plugin?.Handles(method) == true)
         {
             var pluginParams = reqParams is null
@@ -490,7 +490,7 @@ public static class GamePackService
         object? reqParams, Action<JsonElement> onLine, CancellationToken ct, Action<string>? onStderr = null)
     {
 
-        var plugin = Arietta.Features.PluginHost.PluginLoader.ForPack(pack.Id);
+        var plugin = Arietta.Features.PluginHost.PluginLoader.ForPack(pack.PluginId);
         if (plugin?.Handles(method) == true)
         {
             var pluginParams = reqParams is null

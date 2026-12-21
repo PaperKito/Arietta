@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Arietta.Frameworks;
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Vanara.PInvoke;
@@ -53,10 +54,10 @@ public sealed partial class SystemTrayWindow : WindowEx
     {
         try
         {
-            nint hIcon = User32.LoadIcon(HINSTANCE.NULL, (ResourceId)IDI_APPLICATION).DangerousGetHandle();
-            if (hIcon != 0)
+            string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "Image", "aria-icon.ico");
+            if (File.Exists(iconPath))
             {
-                trayIcon.Icon = System.Drawing.Icon.FromHandle(hIcon);
+                trayIcon.Icon = new System.Drawing.Icon(iconPath);
             }
         }
         catch { }

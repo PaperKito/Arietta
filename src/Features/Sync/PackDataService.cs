@@ -39,14 +39,17 @@ internal static class PackDataService
             try
             {
 
-                if (!PackDataStore.IsMigrated(pack.Id))
+                if (PackDataStore.IsMigrated(pack.Id))
                 {
-                    if (pack.Capabilities.DataStore)
-                    {
-                        EnsureImported(pack);
-                    }
                     continue;
                 }
+                if (pack.Capabilities.DataStore)
+                {
+
+                    EnsureImported(pack);
+                    continue;
+                }
+
                 using var connection = DatabaseService.CreateConnection();
                 CollectFiles(connection, pack.Id, PackCommunityPage.DataDir(pack), pack.SyncFiles);
                 if (pack.Capabilities.Community)
@@ -152,9 +155,10 @@ internal static class PackDataService
         {
             if (row.Content is not null && !present.Contains(row.Name) && MatchesAny(row.Name, patterns))
             {
+
                 connection.Execute(
                     "UPDATE PackData SET Content = NULL, UpdateTime = @now WHERE PackId = @packId AND Name = @name;",
-                    new { packId, row.Name, now });
+                    new { packId, name = row.Name, now });
             }
         }
     }
@@ -209,9 +213,10 @@ internal static class PackDataService
             string key = row.Name[PackDataStore.CommunityAccountPrefix.Length..];
             if (!keys.Contains(key))
             {
+
                 connection.Execute(
                     "UPDATE PackData SET Content = NULL, UpdateTime = @now WHERE PackId = @packId AND Name = @name;",
-                    new { packId, row.Name, now });
+                    new { packId, name = row.Name, now });
             }
         }
     }

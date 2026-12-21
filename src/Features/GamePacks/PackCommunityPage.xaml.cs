@@ -69,9 +69,18 @@ public sealed partial class PackCommunityPage : PageBase
 
                 new { credential = ReadCredential(pack), server = pack.ServerCode, data_dir = DataDir(pack) },
                 ProviderTimeoutSeconds);
-            _model = result.Clone();
+
+            bool softError = TryGetString(result, "error", out string modelError) && modelError.Length > 0;
+            if (softError && painted)
+            {
+                return;
+            }
+            _model = softError ? StripError(result) : result.Clone();
             RenderModel(pack);
-            WriteModelCache(pack, result);
+            if (!softError)
+            {
+                WriteModelCache(pack, result);
+            }
         }
         catch (Exception ex)
         {
@@ -130,6 +139,21 @@ public sealed partial class PackCommunityPage : PageBase
         {
             AppConfig.GetLogger("GamePack").LogWarning(ex, "Pack community model cache write failed");
         }
+    }
+
+    private static JsonElement StripError(JsonElement model)
+    {
+        try
+        {
+            if (System.Text.Json.Nodes.JsonNode.Parse(model.GetRawText())
+                is System.Text.Json.Nodes.JsonObject obj)
+            {
+                obj.Remove("error");
+                return JsonSerializer.SerializeToElement(obj);
+            }
+        }
+        catch { }
+        return model.Clone();
     }
 
 
@@ -213,7 +237,7 @@ public sealed partial class PackCommunityPage : PageBase
             }
         }
 
-        if (Arietta.Features.PluginHost.PluginLoader.ForPack(pack.Id) is { } menuPlugin)
+        if (Arietta.Features.PluginHost.PluginLoader.ForPack(pack.PluginId) is { } menuPlugin)
         {
             try
             {
@@ -506,7 +530,7 @@ public sealed partial class PackCommunityPage : PageBase
         }
 
         if (pack is not null
-            && Arietta.Features.PluginHost.PluginLoader.ForPack(pack.Id) is { } contentPlugin)
+            && Arietta.Features.PluginHost.PluginLoader.ForPack(pack.PluginId) is { } contentPlugin)
         {
             try
             {

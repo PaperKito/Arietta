@@ -38,6 +38,8 @@ public static class PackUpdateService
         public string Id { get; set; } = "";
         public Dictionary<string, string>? Names { get; set; }
         public string? Author { get; set; }
+
+        public string? Icon { get; set; }
         public string? PublicKey { get; set; }
         public string? Repo { get; set; }
         public string? Version { get; set; }
@@ -75,6 +77,30 @@ public static class PackUpdateService
                 }
                 string? first = Names.Values.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
                 return first ?? Id;
+            }
+        }
+
+        public string? IconUrl
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(Icon))
+                {
+                    return null;
+                }
+                string value = Icon.Trim();
+                if (Uri.TryCreate(value, UriKind.Absolute, out Uri? absolute)
+                    && (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps))
+                {
+                    return absolute.AbsoluteUri;
+                }
+                if (Uri.TryCreate(IndexUrl, UriKind.Absolute, out Uri? baseUri)
+                    && Uri.TryCreate(baseUri, value, out Uri? resolved)
+                    && (resolved.Scheme == Uri.UriSchemeHttp || resolved.Scheme == Uri.UriSchemeHttps))
+                {
+                    return resolved.AbsoluteUri;
+                }
+                return null;
             }
         }
     }
@@ -233,7 +259,8 @@ public static class PackUpdateService
     {
         foreach (PackIndexEntry entry in entries.Where(e => !string.IsNullOrWhiteSpace(e.Repo)))
         {
-            (string? version, string? download, string? sha)? release = await FetchLatestReleaseAsync(entry.Repo!, ct);
+            (string? version, string? download, string? sha)? release =
+                await FetchLatestReleaseAsync(entry.Repo!, entry, ct);
             if (release is { } r)
             {
                 entry.LiveVersion = r.version;
@@ -243,60 +270,136 @@ public static class PackUpdateService
         }
     }
 
-    private static async Task<(string? version, string? download, string? sha)?> FetchLatestReleaseAsync(string repoUrl, CancellationToken ct)
+    private static async Task<(string? version, string? download, string? sha)?> FetchLatestReleaseAsync(
+        string repoUrl, PackIndexEntry entry, CancellationToken ct)
     {
         var logger = AppConfig.GetLogger("GamePack");
+
+        string[] parts = repoUrl.TrimEnd('/').Split('/');
+        if (parts.Length < 2)
+        {
+            return null;
+        }
+        string repo = $"{parts[^2]}/{parts[^1]}";
         try
         {
-
-            string[] parts = repoUrl.TrimEnd('/').Split('/');
-            if (parts.Length < 2)
-            {
-                return null;
-            }
-            string repo = $"{parts[^2]}/{parts[^1]}";
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(20));
             using var response = await SharedHttp.SelfUpdate.GetAsync(
                 $"https://api.github.com/repos/{repo}/releases/latest", HttpCompletionOption.ResponseHeadersRead, cts.Token);
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning("Release lookup {Repo}: {Status}", repo, response.StatusCode);
-                return null;
+                logger.LogWarning("Release lookup {Repo}: {Status} — trying web route", repo, response.StatusCode);
             }
-            using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cts.Token));
-            string tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
-            string? version = tag.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? tag[1..] : tag;
-            foreach (JsonElement asset in doc.RootElement.GetProperty("assets").EnumerateArray())
+            else
             {
-                string name = asset.GetProperty("name").GetString() ?? "";
-                if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cts.Token));
+                string tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
+                string? version = tag.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? tag[1..] : tag;
+                foreach (JsonElement asset in doc.RootElement.GetProperty("assets").EnumerateArray())
                 {
-                    continue;
+                    string name = asset.GetProperty("name").GetString() ?? "";
+                    if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    string? download = asset.GetProperty("browser_download_url").GetString();
+                    string? digest = asset.TryGetProperty("digest", out JsonElement d) ? d.GetString() : null;
+                    string? sha = digest is not null && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
+                        ? digest["sha256:".Length..]
+                        : null;
+                    if (download is not null)
+                    {
+                        return (string.IsNullOrEmpty(version) ? null : version, download, sha);
+                    }
                 }
-                string? download = asset.GetProperty("browser_download_url").GetString();
-                string? digest = asset.TryGetProperty("digest", out JsonElement d) ? d.GetString() : null;
-                string? sha = digest is not null && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
-                    ? digest["sha256:".Length..]
-                    : null;
-                if (download is not null)
-                {
-                    return (string.IsNullOrEmpty(version) ? null : version, download, sha);
-                }
+                logger.LogWarning("Release {Repo} has no zip asset — trying web route", repo);
             }
-            logger.LogWarning("Release {Repo} has no zip asset", repo);
-            return null;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning("Release lookup timed out: {Repo}", repoUrl);
-            return null;
+            logger.LogWarning("Release lookup timed out: {Repo} — trying web route", repoUrl);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Release lookup failed: {Repo}", repoUrl);
+            logger.LogWarning(ex, "Release lookup failed: {Repo} — trying web route", repoUrl);
+        }
+        return await FetchLatestReleaseViaWebAsync(repo, entry, ct);
+    }
+
+    private static async Task<(string? version, string? download, string? sha)?> FetchLatestReleaseViaWebAsync(
+        string repo, PackIndexEntry entry, CancellationToken ct)
+    {
+        var logger = AppConfig.GetLogger("GamePack");
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(20));
+
+            using var response = await SharedHttp.SelfUpdateWeb.GetAsync(
+                $"https://github.com/{repo}/releases/latest", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            string? tag = ParseTagFromReleaseUrl(response.Headers.Location?.ToString());
+            if (string.IsNullOrWhiteSpace(tag))
+            {
+                logger.LogWarning("Release lookup {Repo}: web route did not redirect to a tag", repo);
+                return null;
+            }
+            string version = tag.TrimStart('v', 'V');
+            string assetName = DeriveAssetName(entry, version);
+            string download = $"https://github.com/{repo}/releases/download/{tag}/{assetName}";
+            logger.LogInformation("Release lookup {Repo}: web route resolved {Tag} (no digest)", repo, tag);
+            return (string.IsNullOrEmpty(version) ? null : version, download, null);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Release lookup web route timed out: {Repo}", repo);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Release lookup web route failed: {Repo}", repo);
+        }
+        return null;
+    }
+
+    private static string? ParseTagFromReleaseUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
             return null;
         }
+        string marker = "/releases/tag/";
+        int i = url.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (i < 0)
+        {
+            marker = "/tag/";
+            i = url.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        }
+        if (i < 0)
+        {
+            return null;
+        }
+        string tag = url[(i + marker.Length)..].TrimEnd('/');
+        return tag.Length == 0 ? null : Uri.UnescapeDataString(tag);
+    }
+
+    private static string DeriveAssetName(PackIndexEntry entry, string version)
+    {
+        string? fallback = string.IsNullOrWhiteSpace(entry.Id) ? null : $"{entry.Id}-{version}.zip";
+        if (Uri.TryCreate(entry.Download, UriKind.Absolute, out Uri? uri))
+        {
+            string file = Path.GetFileName(uri.LocalPath);
+            if (file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                string old = entry.Version ?? "";
+                if (!string.IsNullOrWhiteSpace(old)
+                    && file.IndexOf(old, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return file.Replace(old, version, StringComparison.OrdinalIgnoreCase);
+                }
+                return fallback ?? file;
+            }
+        }
+        return fallback ?? $"pack-{version}.zip";
     }
 
     public static bool IsNewer(string? published, string? installed)

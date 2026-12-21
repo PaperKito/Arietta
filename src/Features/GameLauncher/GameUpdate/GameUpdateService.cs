@@ -528,6 +528,39 @@ public static class GameUpdateService
 
         public long RequiredDiskSpace { get; init; }
 
+        public DownloadPlan? LitePlanInfo { get; init; }
+
+        public long FinalBytes { get; init; }
+
+        public long FullFinalBytes { get; init; }
+
+        public string? SelectedScope { get; init; }
+
+        public GameUpdateState WithScope(string scope) => new()
+        {
+            Kind = Kind,
+            LocalVersion = LocalVersion,
+            TargetVersion = TargetVersion,
+            Target = Target,
+            Changelog = Changelog,
+            Plan = Plan,
+            PlanInfo = PlanInfo,
+            TotalBytes = TotalBytes,
+            PredownloadedCount = PredownloadedCount,
+            PredownloadedBytes = PredownloadedBytes,
+            HasStagedProgress = HasStagedProgress,
+            RequiredDiskSpace = RequiredDiskSpace,
+            TierName = TierName,
+            TierPackNames = TierPackNames,
+            TierFullManifests = TierFullManifests,
+            TierDeleteFiles = TierDeleteFiles,
+            Preload = Preload,
+            LitePlanInfo = LitePlanInfo,
+            FinalBytes = FinalBytes,
+            FullFinalBytes = FullFinalBytes,
+            SelectedScope = scope,
+        };
+
         public string? TierName { get; init; }
 
         public List<string>? TierPackNames { get; init; }
@@ -591,6 +624,21 @@ public static class GameUpdateService
     public static void InvalidateStateCache(GameBiz biz) => _stateCache.TryRemove(biz, out _);
 
     private static string UpdateHintKey(GameBiz biz) => $"GameUpdateHint_{biz}";
+
+    private static string PredownloadScopeKey(GameBiz biz, string version) => $"PredownloadScope_{biz}_{version}";
+
+    public static string? LoadPredownloadScope(GameBiz biz, string version)
+    {
+        string? scope = AppConfig.GetConfig(PredownloadScopeKey(biz, version));
+        return scope is "full" or "lite" ? scope : null;
+    }
+
+    public static string ResolvePredownloadScope(GameBiz biz, string version, bool hasLitePlan)
+        => LoadPredownloadScope(biz, version)
+            ?? (hasLitePlan && biz.GetBaseBiz() == GameBiz.WutheringWaves ? "lite" : "full");
+
+    public static void SavePredownloadScope(GameBiz biz, string version, string scope)
+        => AppConfig.SetConfig(PredownloadScopeKey(biz, version), scope);
 
     public static GameUpdateState? GetPersistedUpdateHint(GameBiz biz)
     {
@@ -803,7 +851,13 @@ public static class GameUpdateService
         string TierName,
         List<string> PackNames,
         List<string> FullManifests,
-        List<string> DeleteFiles);
+        List<string> DeleteFiles,
+
+        DownloadPlan? LitePlan = null,
+
+        long FinalBytes = 0,
+
+        long FullFinalBytes = 0);
 
     private static async Task<GameUpdateState?> BuildTierStateAsync(
         GameBiz biz, GamePredownloadBranch branch, string? local, UpdateKind kind)
@@ -819,7 +873,12 @@ public static class GameUpdateService
             return null;
         }
         var plan = built.Plan;
-        var staged = await CountStagedAsync(biz, built.Version, plan.StagedFiles);
+
+        string? scope = kind == UpdateKind.Predownload
+            ? ResolvePredownloadScope(biz, built.Version, built.LitePlan is not null)
+            : null;
+        var countPlan = scope == "lite" ? built.LitePlan ?? plan : plan;
+        var staged = await CountStagedAsync(biz, built.Version, countPlan.StagedFiles);
         long partBytes = GetStagedPartBytes(biz, built.Version);
         return new GameUpdateState
         {
@@ -828,7 +887,7 @@ public static class GameUpdateService
             TargetVersion = built.Version,
             Target = null,
             Changelog = null,
-            Plan = plan.StagedFiles,
+            Plan = countPlan.StagedFiles,
             PlanInfo = plan,
             TotalBytes = plan.TotalBytes,
             PredownloadedCount = staged.Item1,
@@ -839,6 +898,10 @@ public static class GameUpdateService
             TierPackNames = built.PackNames,
             TierFullManifests = built.FullManifests,
             TierDeleteFiles = built.DeleteFiles,
+            LitePlanInfo = built.LitePlan,
+            FinalBytes = built.FinalBytes,
+            FullFinalBytes = built.FullFinalBytes,
+            SelectedScope = scope,
         };
     }
 
@@ -870,8 +933,22 @@ public static class GameUpdateService
     private static string NormalizeBase(string? url) =>
         string.IsNullOrWhiteSpace(url) ? "" : url.EndsWith('/') ? url : url + "/";
 
-    private static long MaxKrdiffGroupBytes(IEnumerable<GameResourceGroupInfo>? groups) =>
-        groups?.Select(g => (g.DstFiles ?? []).Sum(f => f.Size)).DefaultIfEmpty(0).Max() ?? 0;
+    private static long KrdiffNetPeakBytes(IEnumerable<GameResourceGroupInfo>? groups)
+    {
+        long running = 0;
+        long peak = 0;
+        foreach (var g in groups ?? [])
+        {
+            long src = (g.SrcFiles ?? []).Sum(f => f.Size);
+            long dst = (g.DstFiles ?? []).Sum(f => f.Size);
+            running += dst - src;
+            if (running > peak)
+            {
+                peak = running;
+            }
+        }
+        return peak;
+    }
 
     private static async Task<TierPlanBuild?> BuildTierUpdatePlanAsync(
         GameBiz biz, GamePredownloadBranch branch, string tierName, string? localVersion)
@@ -901,6 +978,12 @@ public static class GameUpdateService
         var patchFiles = new List<GameResourceEntry>();
         var groups = new List<GameResourceGroupInfo>();
         var zipPackages = new List<GameResourceZipInfo>();
+
+        var liteFiles = new List<GameResourceEntry>();
+        var litePatchFiles = new List<GameResourceEntry>();
+        var liteGroups = new List<GameResourceGroupInfo>();
+        var liteZipPackages = new List<GameResourceZipInfo>();
+        bool hasLite = false;
         long officialExtra = 0;
         var deletes = new List<string>();
         var fullManifests = new List<string>();
@@ -927,6 +1010,7 @@ public static class GameUpdateService
                 _logger.LogWarning("Tier plan {Biz}/{Tier}: manifest unavailable for pack {Pack}", biz, bundleKey, packName);
                 return null;
             }
+            hasLite |= list.HasLiteVariant;
             string packBase = NormalizeBase(pack.BaseUrl);
             string patchBase = NormalizeBase(patch?.BaseUrl ?? pack.BaseUrl);
             firstPatchBase ??= patchBase;
@@ -948,21 +1032,34 @@ public static class GameUpdateService
                 {
                     continue;
                 }
+                bool liteExcluded = list.IsLiteExcluded(entry.Dest);
                 if (diffDests.Contains(entry.Dest))
                 {
                     entry.FromFolder ??= patchBase;
                     patchFiles.Add(entry);
+                    if (!liteExcluded)
+                    {
+                        litePatchFiles.Add(entry);
+                    }
                 }
                 else
                 {
                     entry.FromFolder ??= packBase;
                     files.Add(entry);
+                    if (!liteExcluded)
+                    {
+                        liteFiles.Add(entry);
+                    }
                 }
             }
             foreach (var zip in list.ZipInfos ?? [])
             {
                 zip.FromFolder = patchBase;
                 zipPackages.Add(zip);
+                if (!list.IsLiteExcluded(zip.Dest))
+                {
+                    liteZipPackages.Add(zip);
+                }
             }
             foreach (var g in list.GroupInfos ?? [])
             {
@@ -972,6 +1069,18 @@ public static class GameUpdateService
                     d.FromFolder ??= packBase;
                 }
                 groups.Add(g);
+
+                var keptDst = (g.DstFiles ?? []).Where(d => !list.IsLiteExcluded(d.Dest)).ToList();
+                if (keptDst.Count > 0)
+                {
+                    var keptSet = keptDst.Select(d => d.Dest).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    liteGroups.Add(new GameResourceGroupInfo
+                    {
+                        Dest = g.Dest,
+                        SrcFiles = (g.SrcFiles ?? []).Where(s => !list.IsLiteExcluded(s.Dest)).ToList(),
+                        DstFiles = keptDst,
+                    });
+                }
             }
 
             long packBytes = patch?.Size > 0 ? patch.Size : pack.Size;
@@ -980,28 +1089,79 @@ public static class GameUpdateService
             officialExtra += patch?.Ext?.RequiredDiskSpace > 0 ? patch.Ext.RequiredDiskSpace : 0;
         }
 
-        long ourGroupPeak = MaxKrdiffGroupBytes(groups);
+        long ourGroupPeak = KrdiffNetPeakBytes(groups);
         long applyExtra = ourGroupPeak > 0 ? ourGroupPeak : officialExtra;
         long required = total + applyExtra;
         if (files.Count == 0 && patchFiles.Count == 0 && zipPackages.Count == 0)
         {
             return null;
         }
+
+        long fullFinalBytes = packNames.Sum(n => packMap.TryGetValue(n, out var p) ? p.Size : 0);
+        long liteFinalBytes = fullFinalBytes;
         var plan = new DownloadPlan(
-            files,
-            commonBase,
-            total,
-            firstPatchBase,
+            files, commonBase, total, firstPatchBase,
             zipPackages.Count > 0 ? zipPackages : null,
             version,
             groups.Count > 0 ? groups : null,
             patchFiles.Count > 0 ? patchFiles : null,
-            required);
+            required, fullFinalBytes, "full");
+
+        DownloadPlan? litePlan = null;
+        if (hasLite && liteFiles.Count + litePatchFiles.Count + liteZipPackages.Count > 0)
+        {
+            long liteDl = litePatchFiles.Sum(f => f.Size) + liteFiles.Sum(f => f.Size)
+                + liteZipPackages.Sum(z => z.Entries?.Sum(e => e.Size) ?? 0);
+            long litePeak = KrdiffNetPeakBytes(liteGroups);
+            long liteExtra = litePeak > 0 ? litePeak : 0;
+
+            var (liteFinal, liteTier) = await ComputeLiteDisplayBytesAsync(biz, packMap, bundle, CancellationToken.None)
+                .ConfigureAwait(false);
+            if (liteFinal > 0)
+            {
+                liteFinalBytes = liteFinal;
+            }
+            litePlan = new DownloadPlan(
+                liteFiles, commonBase, liteDl, firstPatchBase,
+                liteZipPackages.Count > 0 ? liteZipPackages : null,
+                version,
+                liteGroups.Count > 0 ? liteGroups : null,
+                litePatchFiles.Count > 0 ? litePatchFiles : null,
+                liteDl + liteExtra, liteFinalBytes, "lite", liteTier);
+        }
         _logger.LogInformation(
-            "Tier plan {Biz}/{Tier}: version {Version}, {Files} files, {Patches} patches, {Groups} groups, {Bytes} bytes, {Required} disk",
-            biz, bundleKey, version, files.Count, patchFiles.Count, groups.Count, total, required);
+            "Tier plan {Biz}/{Tier}: version {Version}, {Files} files, {Patches} patches, {Groups} groups, {Bytes} bytes, {Required} disk, lite={Lite}",
+            biz, bundleKey, version, files.Count, patchFiles.Count, groups.Count, total, required, litePlan is not null);
         return new TierPlanBuild(plan, version, bundleKey, packNames, fullManifests,
-            deletes.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+            deletes.Distinct(StringComparer.OrdinalIgnoreCase).ToList(), litePlan, liteFinalBytes, fullFinalBytes);
+    }
+
+    private static async Task<(long Final, long TierLite)> ComputeLiteDisplayBytesAsync(
+        GameBiz biz, Dictionary<string, GameResourcePack> packMap, GameBundle bundle, CancellationToken ct)
+    {
+        long final = 0;
+        long tierLite = 0;
+        bool any = false;
+        foreach (string packName in bundle.ResourcePacks ?? [])
+        {
+            if (!packMap.TryGetValue(packName, out var pack) || string.IsNullOrWhiteSpace(pack.IndexFile))
+            {
+                continue;
+            }
+            var list = await FetchResourceListAsync(biz, pack.IndexFile).ConfigureAwait(false);
+            if (list is null || !list.HasLiteVariant)
+            {
+                continue;
+            }
+            any = true;
+            long lite = (list.Resource ?? []).Where(e => !list.IsLiteExcluded(e.Dest)).Sum(e => e.Size);
+            final += lite;
+            if (!string.Equals(packName, "common", StringComparison.OrdinalIgnoreCase))
+            {
+                tierLite += lite;
+            }
+        }
+        return any ? (final, tierLite) : (0, 0);
     }
 
     private static async Task<GameResourceList?> BuildTierFullListAsync(GameBiz biz, List<string>? manifestPaths)
@@ -1082,7 +1242,7 @@ public static class GameUpdateService
         string? zipBaseUrl = patch?.BaseUrl;
 
         long officialExtra = patch?.Ext?.RequiredDiskSpace ?? 0;
-        long ourExtra = MaxKrdiffGroupBytes(list.GroupInfos);
+        long ourExtra = KrdiffNetPeakBytes(list.GroupInfos);
         long applyExtra = ourExtra > 0 ? ourExtra : officialExtra;
         long krPeak = applyExtra > 0 ? total + applyExtra : 0;
         long zipPeak = patch is not null && patch.UnCompressSize > 0 && list.ZipInfos is { Count: > 0 }
@@ -1139,7 +1299,13 @@ public static class GameUpdateService
         string? Version = null,
         List<GameResourceGroupInfo>? KrdiffGroups = null,
         List<GameResourceEntry>? KrdiffFiles = null,
-        long RequiredDiskSpace = 0)
+        long RequiredDiskSpace = 0,
+
+        long FinalBytes = 0,
+
+        string? Scope = null,
+
+        long DisplayBytes = 0)
     {
         public bool HasZipPackages => ZipPackages is { Count: > 0 };
 
@@ -1415,7 +1581,9 @@ public static class GameUpdateService
     public static async Task<long> PredownloadAsync(
         GameBiz biz, GameUpdateState state, IProgress<GameDownloadProgress>? progress, CancellationToken ct)
     {
-        var plan = state.PlanInfo ?? throw new InvalidOperationException(Localization.Lang.Instance.GameUpdate_ErrNoPlan);
+
+        var plan = (state.SelectedScope == "lite" ? state.LitePlanInfo : null) ?? state.PlanInfo
+            ?? throw new InvalidOperationException(Localization.Lang.Instance.GameUpdate_ErrNoPlan);
         if (state.TargetVersion is null)
         {
             throw new InvalidOperationException(Localization.Lang.Instance.GameUpdate_ErrNoTarget);
@@ -2174,7 +2342,8 @@ public static class GameUpdateService
         if (source is not null)
         {
             var built = await BuildTierUpdatePlanAsync(biz, source, state.TierName, GetLocalVersion(biz));
-            plan = built?.Plan;
+
+            plan = state.SelectedScope == "lite" ? built?.LitePlan ?? built?.Plan : built?.Plan;
         }
         plan ??= state.PlanInfo
             ?? throw new InvalidOperationException(Localization.Lang.Instance.GameUpdate_ErrNoManifest);
@@ -2617,16 +2786,7 @@ public static class GameUpdateService
                     _logger.LogInformation("krpdiff: group {Index}/{Total} applied {Dest} ({Files} files)",
                         i + 1, total, group.Dest, dstFiles.Count);
                 }
-                patchBytes += dstFiles.Sum(f => f.Size);
-                Interlocked.Exchange(ref completedBytes, patchBytes);
-                try { File.Delete(Path.Combine(stageDir, group.Dest)); } catch { }
-                SafeReport(i + 1, total, patchBytes, force: true, speedOverride: Interlocked.Read(ref liveRate));
-            }
 
-            heartbeatCts.Cancel();
-
-            foreach (var group in groups)
-            {
                 foreach (var src in group.SrcFiles ?? [])
                 {
                     if (dstSet.Contains(src.Dest))
@@ -2635,7 +2795,14 @@ public static class GameUpdateService
                     }
                     try { File.Delete(Path.Combine(gameDir, src.Dest)); } catch { }
                 }
+                patchBytes += dstFiles.Sum(f => f.Size);
+                Interlocked.Exchange(ref completedBytes, patchBytes);
+                try { File.Delete(Path.Combine(stageDir, group.Dest)); } catch { }
+                SafeReport(i + 1, total, patchBytes, force: true, speedOverride: Interlocked.Read(ref liveRate));
             }
+
+            heartbeatCts.Cancel();
+
             try { Directory.Delete(tempDir, true); } catch (Exception ex) { _logger.LogWarning(ex, "krpdiff temp cleanup failed {Dir}", tempDir); }
             foreach (var patch in plan.PatchFiles)
             {

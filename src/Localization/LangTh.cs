@@ -143,6 +143,14 @@ internal static class LangTh
         ["GachaLogPage_RefetchFromCloudGame"] = "ดึงใหม่จากคลาวด์เกม",
 
         ["GameUpdate_PredownloadTitle"] = "ดาวน์โหลดเวอร์ชันใหม่ {0} ล่วงหน้า",
+        ["GameUpdate_VersionSuffix"] = " ",
+        ["GameUpdate_DownloadScope"] = "เนื้อหาที่ดาวน์โหลด",
+        ["GameUpdate_ScopeFull"] = "เต็ม",
+        ["GameUpdate_ScopeLite"] = "ลดขนาด",
+        ["GameUpdate_ScopeFullDesc"] = "ดาวน์โหลดทรัพยากรแผนที่ทั้งหมด ที่เหลือจะดาวน์โหลดอัตโนมัติตามความคืบหน้า",
+        ["GameUpdate_ScopeLiteDesc"] = "ดาวน์โหลดเฉพาะทรัพยากรที่ต้องใช้ในการเริ่มเกม ที่เหลือจะดาวน์โหลดอัตโนมัติ",
+        ["GameUpdate_DownloadSize"] = "ขนาดการดาวน์โหลด ",
+        ["GameUpdate_FinalPackageSize"] = "ขนาดแพ็กเกจสุดท้าย ",
 
         ["GameUpdate_ApplyingProgress"] = "กำลังแตกไฟล์อัปเดต {0} / {1}",
         ["GameUpdate_AppliedBytes"] = "แตกไฟล์แล้ว",
@@ -286,6 +294,8 @@ internal static class LangTh
         ["KuroAccount_UsbDesc"] = "เชื่อมต่อโทรศัพท์ด้วยสาย USB และเปิด USB Debugging: เปิดแอป Kuro BBS ในโทรศัพท์และเข้าไปที่หน้า \"เทอร์มินัลข้อมูล\" หรือ \"เครื่องคำนวณการเลี้ยงดู\" แล้วกด \"เริ่มดักจับ\" เครื่องมือจะดักจับ token และ did ให้อัตโนมัติ ต้องมี adb.exe (ดาวน์โหลดได้จาก ",
         ["KuroAccount_UsbDescTail"] = " หน้าเว็บทางการ)",
         ["KuroAccount_UsbVerWarn"] = "⚠ Kuro BBS เวอร์ชันใหม่ไม่สามารถใช้วิธีดักจับนี้ได้ โปรดใช้เวอร์ชันเก่า",
+        ["KuroAccount_UsbVerTip"] = "หากต้องใช้ Kuro BBS เวอร์ชันล่าสุด ให้ใช้ ",
+        ["KuroAccount_UsbVerTipLink"] = "เวอร์ชันพิเศษ",
         ["KuroAccount_AdbPlaceholder"] = "เส้นทาง adb.exe (เว้นว่างเพื่อใช้ PATH)",
         ["KuroAccount_ApplyAdb"] = "ใช้งาน",
         ["KuroAccount_SelectDevice"] = "เลือกอุปกรณ์",

@@ -10,6 +10,8 @@
         <Image x:Name="Image_Video"
                IsHitTestVisible="False"
                Stretch="UniformToFill"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center"
                Visibility="Collapsed" />
     </Grid>
 

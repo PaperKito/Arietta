@@ -609,7 +609,7 @@ public sealed partial class GameSelector
         if (GameBizDisplays is not { } displays || _cardsActive < 0 || _cardsActive >= displays.Count) return;
         GameBizDisplay display = displays[_cardsActive];
 
-        CardsHeroImage.Source = display.EffectivePanoramaArt;
+        CardsHeroImage.Source = ResolveSwitcherHeroArt(_cardsActive, display.EffectivePanoramaArt);
         HeroGameIcon.Source = display.Icon;
 
         CardsLogo.Source = display.Logo;
@@ -619,11 +619,19 @@ public sealed partial class GameSelector
         UpdateCardsLogoWidth();
         HeroName.Text = display.GameName;
         HeroIntro.Text = display.Intro;
-        CardsHideServerPanel(immediate: true);
+
+        bool keepServerPanel = _cardsServerPanelOpen && display.Servers.Count > 0;
+        if (!keepServerPanel) CardsHideServerPanel(immediate: true);
 
         CardsServerTab.Visibility = display.Servers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         CardsBuildServerRows(display);
+        if (keepServerPanel)
+        {
+
+            for (int i = 0; i < _serverRows.Count; i += 1)
+                CardsRise(_serverRows[i].Row, 0.04 + i * 0.05, 0.36, 16f);
+        }
         CardsRise(HeroBody, 0.1);
         CardsRise(HeroIntro, 0.16);
     }
