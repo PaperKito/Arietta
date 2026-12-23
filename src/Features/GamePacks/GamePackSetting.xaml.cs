@@ -62,7 +62,8 @@ public sealed partial class GamePackSetting : PageBase
         foreach (KeyValuePair<string, List<GamePack>> group in installed)
         {
             PackUpdateService.PackIndexEntry? entry = _catalog.GetValueOrDefault(group.Key);
-            PackUpdateService.PackUpdate? update = entry is not null && PackUpdateService.IsNewer(entry.EffectiveVersion, group.Value[0].Version)
+            PackUpdateService.PackUpdate? update = entry is not null
+                && PackUpdateService.IsNewer(entry.EffectiveVersion, GamePackService.EffectiveVersion(group.Value[0]))
                 ? new PackUpdateService.PackUpdate(group.Value[0], entry)
                 : null;
             var row = PackRow.FromPacks(group.Value, update, entry);
@@ -147,27 +148,42 @@ public sealed partial class GamePackSetting : PageBase
         }
     }
 
-    private async Task InstallEntryAsync(PackUpdateService.PackIndexEntry entry, XamlRoot xamlRoot, string? displayName = null)
+    private async Task InstallEntryAsync(PackUpdateService.PackIndexEntry entry, string? displayName = null)
     {
         GamePack? pack = GamePackService.Packs.FirstOrDefault(
             p => p.IsValid && string.Equals(PackGroupKey(p), entry.Id, StringComparison.Ordinal));
-        if (pack is not null && !PackUpdateService.IsNewer(entry.EffectiveVersion, pack.Version))
+        if (pack is not null && !PackUpdateService.IsNewer(entry.EffectiveVersion, GamePackService.EffectiveVersion(pack)))
         {
-            InAppToast.MainWindow?.Information(Lang.Instance.GamePackPage_UpToDate);
+            InAppToast.MainWindow?.InformationSingle(Lang.Instance.GamePackPage_UpToDate);
             return;
         }
 
         string packName = displayName ?? pack?.DisplayName ?? entry.DisplayName;
         var update = new PackUpdateService.PackUpdate(pack, entry);
-        var dialog = new PackUpdateDialog(update, packName, xamlRoot);
-        if (await dialog.ShowAsync())
+        try
         {
-            InAppToast.MainWindow?.Success(
+            await PackUpdateService.UpdateAsync(update, progress: null);
+
+            if (!GamePackService.Packs.Any(p => p.IsValid
+                && string.Equals(PackGroupKey(p), entry.Id, StringComparison.Ordinal)))
+            {
+                throw new InvalidDataException("包已下载，但宿主无法识别其内容（验签或清单无效）。");
+            }
+            InAppToast.MainWindow?.SuccessSingle(
                 packName,
                 pack is null
                     ? $"v{entry.EffectiveVersion}"
-                    : $"v{pack.Version ?? "1"} → v{entry.EffectiveVersion}");
+                    : $"v{GamePackService.EffectiveVersion(pack) ?? "1"} → v{entry.EffectiveVersion}");
             await ReloadAsync();
+        }
+        catch (OperationCanceledException)
+        {
+
+        }
+        catch (Exception ex)
+        {
+            AppConfig.GetLogger("GamePack").LogWarning(ex, "Pack install failed: {Id}", entry.Id);
+            InAppToast.MainWindow?.ErrorSingle(Lang.Instance.GamePackPage_UpdateFailed, ex.Message);
         }
     }
 
@@ -197,7 +213,7 @@ public sealed partial class GamePackSetting : PageBase
         int actions = await CheckUpdatesAsync(silent: false);
         if (actions == 0)
         {
-            InAppToast.MainWindow?.Information(Lang.Instance.GamePackPage_UpToDate);
+            InAppToast.MainWindow?.InformationSingle(Lang.Instance.GamePackPage_UpToDate);
         }
 
     }
@@ -206,12 +222,13 @@ public sealed partial class GamePackSetting : PageBase
     {
         try
         {
-            List<PackUpdateService.PackIndexEntry>? entries = await PackUpdateService.FetchIndexAsync();
-            _catalog = entries is null
-                ? new Dictionary<string, PackUpdateService.PackIndexEntry>()
-                : entries.Where(e => !string.IsNullOrEmpty(e.Id)).ToDictionary(e => e.Id, e => e, StringComparer.Ordinal);
 
-            await PackUpdateService.ResolveReleasesAsync(_catalog.Values.ToList());
+            if (!silent)
+            {
+                PackUpdateCheckService.InvalidateCatalog();
+            }
+            IReadOnlyList<PackUpdateService.PackIndexEntry> catalog = await PackUpdateCheckService.GetCatalogAsync();
+            _catalog = catalog.ToDictionary(e => e.Id, e => e, StringComparer.Ordinal);
             await ReloadAsync();
             Dictionary<string, GamePack> installed = GamePackService.Packs
                 .Where(p => p.IsValid)
@@ -219,14 +236,14 @@ public sealed partial class GamePackSetting : PageBase
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             return _catalog.Values.Count(e =>
                 !installed.TryGetValue(e.Id, out GamePack? pack)
-                || PackUpdateService.IsNewer(e.EffectiveVersion, pack.Version));
+                || PackUpdateService.IsNewer(e.EffectiveVersion, GamePackService.EffectiveVersion(pack)));
         }
         catch (Exception ex)
         {
             AppConfig.GetLogger("GamePack").LogWarning(ex, "Pack update check failed");
             if (!silent)
             {
-                InAppToast.MainWindow?.Error(ex, Lang.Instance.GamePackPage_CheckUpdates);
+                InAppToast.MainWindow?.ErrorSingle(ex, Lang.Instance.GamePackPage_CheckUpdates);
             }
             return 0;
         }
@@ -240,11 +257,26 @@ public sealed partial class GamePackSetting : PageBase
             return;
         }
         GamePack? pack = row.Pack;
-        if (pack is not null && !PackUpdateService.IsNewer(row.Entry.EffectiveVersion, pack.Version))
+        if (pack is not null && !PackUpdateService.IsNewer(row.Entry.EffectiveVersion, GamePackService.EffectiveVersion(pack)))
         {
             return;
         }
-        await InstallEntryAsync(row.Entry, ((FrameworkElement)sender).XamlRoot, row.Name);
+        if (pack is not null)
+        {
+
+            var window = new PackUpdateWindow(new PackUpdateService.PackUpdate(pack, row.Entry), row.Name);
+            window.Closed += (_, _) =>
+            {
+
+                DispatcherQueue.TryEnqueue(() => _ = ReloadAsync());
+            };
+            window.Activate();
+        }
+        else
+        {
+
+            await InstallEntryAsync(row.Entry, row.Name);
+        }
     }
 
     private void Import_Click(object sender, RoutedEventArgs e) => ShowImportPanel(true);
@@ -315,14 +347,14 @@ public sealed partial class GamePackSetting : PageBase
         try
         {
             string id = await PackUpdateService.InstallZipAsync(zipPath);
-            InAppToast.MainWindow?.Success(Lang.Instance.GamePackPage_Imported, id);
+            InAppToast.MainWindow?.SuccessSingle(Lang.Instance.GamePackPage_Imported, id);
             await ReloadAsync();
             return true;
         }
         catch (Exception ex)
         {
             AppConfig.GetLogger("GamePack").LogWarning(ex, "Pack import failed: {Zip}", zipPath);
-            InAppToast.MainWindow?.Error(ex, Lang.Instance.GamePackPage_ImportFailed);
+            InAppToast.MainWindow?.ErrorSingle(ex, Lang.Instance.GamePackPage_ImportFailed);
             return false;
         }
     }
@@ -375,7 +407,7 @@ public sealed class PackRow
         string name = packs.Count == 1
             ? (pack.ServerId.Length > 0 ? $"{pack.DisplayName} · {pack.ServerShortName}" : pack.DisplayName)
             : pack.DisplayName;
-        var row = new PackRow(name, $"v{pack.Version ?? "1"}", pack.Author)
+        var row = new PackRow(name, $"v{GamePackService.EffectiveVersion(pack) ?? "1"}", pack.Author)
         {
             Pack = pack,
             Entry = entry,
@@ -386,7 +418,8 @@ public sealed class PackRow
         };
         if (update is not null)
         {
-            row.UpdateButtonText = $"{Lang.Instance.GamePackPage_UpdateButton} v{update.Entry.EffectiveVersion}";
+
+            row.UpdateButtonText = Lang.Instance.GamePackPage_UpdateButton;
         }
         return row;
     }

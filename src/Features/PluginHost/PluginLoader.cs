@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +20,8 @@ public static class PluginLoader
     private static readonly Dictionary<string, LoadedPlugin> ByFolder =
         new(StringComparer.OrdinalIgnoreCase);
     private static bool _loaded;
+
+    private static string _diskFingerprint = "";
 
     public sealed class LoadedPlugin
     {
@@ -235,10 +238,7 @@ public static class PluginLoader
     {
         get
         {
-            if (!_loaded)
-            {
-                Load();
-            }
+            EnsureUpToDate();
             return ByPack;
         }
     }
@@ -258,8 +258,67 @@ public static class PluginLoader
         {
             return null;
         }
-        _ = All;
+        EnsureUpToDate();
         return ByFolder.TryGetValue(Path.GetFullPath(folder), out LoadedPlugin? plugin) ? plugin : null;
+    }
+
+    private static void EnsureUpToDate()
+    {
+        if (_loaded && string.Equals(ComputeDiskFingerprint(), _diskFingerprint, StringComparison.Ordinal))
+        {
+            return;
+        }
+        Reload();
+    }
+
+
+    private static string ComputeDiskFingerprint()
+    {
+        var sb = new StringBuilder();
+        try
+        {
+            AppendFolder(sb, Path.Combine(AppConfig.LocalFolder, "Plugins"));
+            foreach (string dir in Directory.EnumerateDirectories(Arietta.Features.GamePacks.GamePackService.Root))
+            {
+                AppendFolder(sb, Path.Combine(dir, "bin"));
+                AppendFolder(sb, Path.Combine(dir, "plugins"));
+                AppendFile(sb, Path.Combine(dir, "signature.json"));
+            }
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                AppConfig.GetLogger("PluginHost").LogWarning(ex, "Failed to fingerprint plugin folders");
+            }
+            catch { }
+            sb.Append("fingerprint-error\n");
+        }
+        return sb.ToString();
+    }
+
+
+    private static void AppendFolder(StringBuilder sb, string folder)
+    {
+        if (Directory.Exists(folder))
+        {
+            foreach (string dll in Directory.EnumerateFiles(folder, "*.dll"))
+            {
+                AppendFile(sb, dll);
+            }
+        }
+    }
+
+
+    private static void AppendFile(StringBuilder sb, string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            sb.Append(path).Append('|').Append(info.Length).Append('|')
+              .Append(info.LastWriteTimeUtc.Ticks).Append('\n');
+        }
+        catch { }
     }
 
     public static void Reload()
@@ -267,6 +326,7 @@ public static class PluginLoader
         ByPack.Clear();
         ByFolder.Clear();
         _loaded = false;
+        _diskFingerprint = ComputeDiskFingerprint();
         Load();
     }
 
@@ -324,13 +384,14 @@ public static class PluginLoader
 
         foreach (var (name, folder, dlls) in groups)
         {
-            var context = new PackPluginLoadContext(name);
+            var context = new PackPluginLoadContext(name, dlls);
             var assemblies = new List<Assembly>();
             foreach (string dll in dlls.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 try
                 {
-                    assemblies.Add(context.LoadFromAssemblyPath(dll));
+
+                    assemblies.Add(context.LoadFromAssemblyStream(dll));
                 }
                 catch (Exception ex)
                 {
@@ -418,7 +479,23 @@ public static class PluginLoader
 
 internal sealed class PackPluginLoadContext : AssemblyLoadContext
 {
-    public PackPluginLoadContext(string name) : base(name, isCollectible: false) { }
+
+    private readonly Dictionary<string, string> _dllBySimpleName;
+
+    public PackPluginLoadContext(string name, IEnumerable<string> dllPaths) : base(name, isCollectible: false)
+    {
+        _dllBySimpleName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in dllPaths)
+        {
+            _dllBySimpleName.TryAdd(Path.GetFileNameWithoutExtension(path), path);
+        }
+    }
+
+    public Assembly LoadFromAssemblyStream(string path)
+    {
+        using FileStream stream = File.OpenRead(path);
+        return LoadFromStream(stream);
+    }
 
     protected override Assembly? Load(AssemblyName assemblyName)
     {
@@ -428,6 +505,11 @@ internal sealed class PackPluginLoadContext : AssemblyLoadContext
             {
                 return loaded;
             }
+        }
+
+        if (assemblyName.Name is { Length: > 0 } simple && _dllBySimpleName.TryGetValue(simple, out string? path))
+        {
+            return LoadFromAssemblyStream(path);
         }
         return null;
     }

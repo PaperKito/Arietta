@@ -9,6 +9,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -50,9 +51,13 @@ public static class PackUpdateService
         public string? LiveDownload { get; set; }
         public string? LiveSha256 { get; set; }
 
+        [JsonIgnore]
+        public bool LiveResolved { get; set; }
+
         public string? EffectiveVersion => LiveVersion ?? Version;
         public string? EffectiveDownload => LiveDownload ?? Download;
-        public string? EffectiveSha256 => LiveSha256 ?? Sha256;
+
+        public string? EffectiveSha256 => LiveSha256 ?? (LiveResolved ? null : Sha256);
 
         public string DisplayName
         {
@@ -171,8 +176,9 @@ public static class PackUpdateService
             {
                 throw new InvalidDataException($"signature invalid: {sig.Reason}");
             }
+
             GamePackSignature signed = JsonSerializer.Deserialize<GamePackSignature>(
-                File.ReadAllText(Path.Combine(stagePath, GamePackSignature.FileName)))
+                File.ReadAllText(Path.Combine(stagePath, GamePackSignature.FileName)), GamePack.JsonOptions)
                 ?? throw new InvalidDataException("signature.json unreadable");
             if (!string.Equals(signed.PublicKey, update.Entry.PublicKey, StringComparison.OrdinalIgnoreCase))
             {
@@ -185,10 +191,14 @@ public static class PackUpdateService
                 Directory.Delete(target, true);
             }
             Directory.Move(stagePath, target);
+
+            string versionKey = update.Pack is not null ? GamePackService.GroupKeyFor(update.Pack) : update.Entry.Id;
+            GamePackService.SetInstalledVersion(versionKey, update.Entry.EffectiveVersion);
             GamePackService.Reload();
+            GamePackService.NotifyPacksInstalled();
             AppConfig.GetLogger("GamePack").LogInformation(
                 "Pack {Id} {Action} {Version}", update.Entry.Id,
-                update.Pack is null ? "installed" : "updated to", update.Entry.Version);
+                update.Pack is null ? "installed" : "updated to", update.Entry.EffectiveVersion);
         }
         finally
         {
@@ -240,6 +250,7 @@ public static class PackUpdateService
             }
             Directory.Move(stagePath, target);
             GamePackService.Reload();
+            GamePackService.NotifyPacksInstalled();
             if (manifest is null)
             {
 
@@ -266,8 +277,143 @@ public static class PackUpdateService
                 entry.LiveVersion = r.version;
                 entry.LiveDownload = r.download;
                 entry.LiveSha256 = r.sha;
+
+                entry.LiveResolved = true;
             }
         }
+    }
+
+    public static async Task<(string Tag, string? Body, string? ReleaseTime, bool IsMarkdown)?> FetchReleaseNotesAsync(
+        string repoUrl, CancellationToken ct = default)
+    {
+        var logger = AppConfig.GetLogger("GamePack");
+        string[] parts = repoUrl.TrimEnd('/').Split('/');
+        if (parts.Length < 2)
+        {
+            return null;
+        }
+        string repo = $"{parts[^2]}/{parts[^1]}";
+        string tag = "";
+        string? body = null;
+        string? releaseTime = null;
+        bool isMarkdown = false;
+
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(15));
+            using var response = await SharedHttp.SelfUpdate.GetAsync(
+                $"https://api.github.com/repos/{repo}/releases/latest", cts.Token);
+            if (response.IsSuccessStatusCode)
+            {
+                using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cts.Token));
+                tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
+                body = doc.RootElement.TryGetProperty("body", out JsonElement notes)
+                    ? notes.GetString() : null;
+                isMarkdown = true;
+                releaseTime = doc.RootElement.TryGetProperty("published_at", out JsonElement publishedAt)
+                    && DateTimeOffset.TryParse(publishedAt.GetString(), out DateTimeOffset publishedOn)
+                        ? publishedOn.ToLocalTime().ToString("yyyy/MM/dd HH:mm")
+                        : null;
+            }
+            else
+            {
+                logger.LogWarning("Pack release notes {Repo}: {Status} — trying web routes", repo, response.StatusCode);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Pack release notes API failed: {Repo} — trying web routes", repo);
+        }
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(body))
+            {
+                (string? atomTag, string? atomBody) = await FetchLatestReleaseViaAtomAsync(repo, ct);
+                tag = string.IsNullOrWhiteSpace(tag) ? atomTag ?? tag : tag;
+                body = atomBody;
+                isMarkdown = false;
+            }
+            if (string.IsNullOrWhiteSpace(releaseTime) && !string.IsNullOrWhiteSpace(tag))
+            {
+                releaseTime = await FetchReleaseTimeViaWebAsync(repo, tag, ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Pack release notes web fallback failed: {Repo}", repo);
+        }
+
+        if (string.IsNullOrWhiteSpace(tag) && string.IsNullOrWhiteSpace(body) && string.IsNullOrWhiteSpace(releaseTime))
+        {
+            return null;
+        }
+        return (tag, string.IsNullOrWhiteSpace(body) ? null : body, releaseTime, isMarkdown);
+    }
+
+    private static async Task<(string? Tag, string? Body)> FetchLatestReleaseViaAtomAsync(
+        string repo, CancellationToken ct)
+    {
+        var logger = AppConfig.GetLogger("GamePack");
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(15));
+            string xml = await SharedHttp.SelfUpdateWeb.GetStringAsync(
+                $"https://github.com/{repo}/releases.atom", limit.Token);
+
+            var settings = new System.Xml.XmlReaderSettings
+            {
+                DtdProcessing = System.Xml.DtdProcessing.Prohibit,
+                XmlResolver = null,
+            };
+            using var reader = System.Xml.XmlReader.Create(new StringReader(xml), settings);
+            System.Xml.Linq.XDocument doc = System.Xml.Linq.XDocument.Load(reader);
+            System.Xml.Linq.XNamespace atom = "http://www.w3.org/2005/Atom";
+            foreach (System.Xml.Linq.XElement entry in doc.Root?.Elements(atom + "entry") ?? [])
+            {
+                string href = entry.Element(atom + "link")?.Attribute("href")?.Value ?? "";
+                string? entryTag = ParseTagFromReleaseUrl(href);
+                if (string.IsNullOrWhiteSpace(entryTag))
+                {
+                    continue;
+                }
+                string? entryBody = entry.Element(atom + "content")?.Value is { Length: > 0 } html
+                    ? System.Net.WebUtility.HtmlDecode(html)
+                    : null;
+                return (entryTag, entryBody);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Pack release notes atom fallback failed: {Repo}", repo);
+        }
+        return (null, null);
+    }
+
+    private static async Task<string?> FetchReleaseTimeViaWebAsync(
+        string repo, string tag, CancellationToken ct)
+    {
+        var logger = AppConfig.GetLogger("GamePack");
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(15));
+            string html = await SharedHttp.SelfUpdateWeb.GetStringAsync(
+                $"https://github.com/{repo}/releases/tag/{tag}", limit.Token);
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
+                html, "datetime=\"(\\d{4}-\\d{2}-\\d{2}T[^\"]+)\"");
+            if (m.Success && DateTimeOffset.TryParse(m.Groups[1].Value, out DateTimeOffset at))
+            {
+                return at.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Pack release time web fallback failed: {Repo} {Tag}", repo, tag);
+        }
+        return null;
     }
 
     private static async Task<(string? version, string? download, string? sha)?> FetchLatestReleaseAsync(
@@ -296,6 +442,8 @@ public static class PackUpdateService
                 using JsonDocument doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cts.Token));
                 string tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
                 string? version = tag.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? tag[1..] : tag;
+                string preferred = DeriveAssetName(entry, version ?? "");
+                JsonElement? fallback = null;
                 foreach (JsonElement asset in doc.RootElement.GetProperty("assets").EnumerateArray())
                 {
                     string name = asset.GetProperty("name").GetString() ?? "";
@@ -303,8 +451,26 @@ public static class PackUpdateService
                     {
                         continue;
                     }
+                    fallback ??= asset;
+                    if (!string.Equals(name, preferred, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
                     string? download = asset.GetProperty("browser_download_url").GetString();
                     string? digest = asset.TryGetProperty("digest", out JsonElement d) ? d.GetString() : null;
+                    string? sha = digest is not null && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
+                        ? digest["sha256:".Length..]
+                        : null;
+                    if (download is not null)
+                    {
+                        return (string.IsNullOrEmpty(version) ? null : version, download, sha);
+                    }
+                }
+
+                if (fallback is { } first)
+                {
+                    string? download = first.GetProperty("browser_download_url").GetString();
+                    string? digest = first.TryGetProperty("digest", out JsonElement fd) ? fd.GetString() : null;
                     string? sha = digest is not null && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
                         ? digest["sha256:".Length..]
                         : null;

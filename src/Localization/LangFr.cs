@@ -46,6 +46,7 @@ internal static class LangFr
         ["GamePackPage_CapUpdate"] = "Mise à jour",
         ["GamePackPage_AuthorVerified"] = "Vérifié",
         ["GamePackPage_AuthorUnsigned"] = "Non signé (modifié localement)",
+        ["GamePackPage_Details"] = "Page du projet",
         ["GamePackPage_SettingsEmpty"] = "Ce pack de jeu ne fournit pas de tableau de paramètres.",
         ["GamePackPage_GameRunning"] = "Le jeu est en cours d'exécution ; fermez-le avant d'appliquer les paramètres",
         ["GamepadPage_Title"] = "Mappage de la manette",

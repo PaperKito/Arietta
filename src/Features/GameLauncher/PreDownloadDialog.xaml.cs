@@ -18,6 +18,8 @@ public sealed partial class PreDownloadDialog : ContentDialog
     {
 
         _isWuwa = biz.GetBaseBiz() == GameBiz.WutheringWaves;
+        _biz = biz;
+        _state = state;
         _gameDir = gameDir ?? GameUpdateService.GetGameDir(biz);
         _fullTotal = state.TotalBytes;
         _fullRequired = state.RequiredDiskSpace > 0 ? state.RequiredDiskSpace : state.TotalBytes;
@@ -46,10 +48,12 @@ public sealed partial class PreDownloadDialog : ContentDialog
     }
 
     private readonly bool _isWuwa;
+    private readonly GameBiz _biz;
+    private readonly GameUpdateService.GameUpdateState _state;
     private readonly string? _gameDir;
     private readonly long _fullTotal;
-    private readonly long _fullRequired;
-    private readonly GameUpdateService.DownloadPlan? _litePlan;
+    private long _fullRequired;
+    private GameUpdateService.DownloadPlan? _litePlan;
     private readonly long _finalBytes;
     private readonly long _fullFinalBytes;
     private readonly long _stagedBytes;
@@ -72,6 +76,9 @@ public sealed partial class PreDownloadDialog : ContentDialog
 
     public Visibility DownloadVisible => _isWuwa ? Visibility.Visible : Visibility.Collapsed;
     public Visibility StagedVisible => _stagedBytes > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility StagingDriveVisible => _isWuwa && _state.PlanInfo is not null
+        ? Visibility.Visible : Visibility.Collapsed;
 
     public string SizeLabelText => _isWuwa || _fullRequired > 0
         ? Lang.Instance.GameUpdate_SpaceRequired
@@ -139,6 +146,39 @@ public sealed partial class PreDownloadDialog : ContentDialog
         _scope = scope;
         RefreshScope();
         RefreshSpace();
+    }
+
+    private async void Button_ChooseStagingDrive_Click(object sender, RoutedEventArgs e)
+    {
+        Button_ChooseStagingDrive.IsEnabled = false;
+        try
+        {
+            string? target = await SpaceCheckDialog.PickAndMoveStagingAsync(_biz, _state);
+            if (target is null)
+            {
+                return;
+            }
+            _fullRequired = Math.Max(0, GameUpdateService.ComputeGameDiskRequiredForPlan(
+                _biz, _state.TargetVersion, _state.PlanInfo, _state.RequiredDiskSpace));
+            if (_litePlan is not null)
+            {
+                long liteExtra = GameUpdateService.ComputeGameDiskRequiredForPlan(
+                    _biz, _state.TargetVersion, _litePlan, _litePlan.RequiredDiskSpace);
+                _litePlan = _litePlan with { RequiredDiskSpace = Math.Max(0, liteExtra) };
+            }
+            ErrorMessage = null;
+            OnPropertyChanged(nameof(RequiredSizeText));
+            RefreshScope();
+            RefreshSpace();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"{Lang.Instance.Common_Error}：{ex.Message}";
+        }
+        finally
+        {
+            Button_ChooseStagingDrive.IsEnabled = true;
+        }
     }
 
     private void RefreshScope()

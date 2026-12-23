@@ -76,7 +76,7 @@ public sealed class SelfUpdateException(SelfUpdateErrorKind kind, string message
     public string? Detail { get; } = detail;
 }
 
-public static class SelfUpdateService
+public static partial class SelfUpdateService
 {
     private static readonly ILogger _logger = AppConfig.GetLogger<LogTag>();
 
@@ -494,9 +494,12 @@ public static class SelfUpdateService
         try
         {
             string tag = info.Version.StartsWith('v') ? info.Version : "v" + info.Version;
-            string? releaseDate = await TryFetchReleaseTimeAsync(tag, ct);
+            string? releaseDate = TryGetCachedReleaseTime(tag)
+                ?? await TryFetchReleaseTimeAsync(tag, ct)
+                ?? await TryFetchReleaseTimeViaWebAsync(tag, ct);
             if (releaseDate is not null)
             {
+                CacheReleaseTime(tag, releaseDate);
                 return info with { ReleaseTime = releaseDate };
             }
         }
@@ -817,6 +820,43 @@ public static class SelfUpdateService
             return null;
         }
     }
+
+    public const string ReleaseTimeConfigPrefix = "SelfUpdateReleaseTime:";
+
+    private static string? TryGetCachedReleaseTime(string tag)
+        => AppConfig.GetConfig(ReleaseTimeConfigPrefix + tag) is { Length: > 0 } cached ? cached : null;
+
+    private static void CacheReleaseTime(string tag, string time)
+        => AppConfig.SetConfig(ReleaseTimeConfigPrefix + tag, time);
+
+    public static async Task<string?> TryFetchReleaseTimeViaWebAsync(string tag, CancellationToken ct)
+    {
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(CheckTimeout);
+            string html = await SharedHttp.SelfUpdateWeb.GetStringAsync(
+                $"{ReleaseDownloadBase[..^"download/".Length]}tag/{tag}", limit.Token);
+
+            System.Text.RegularExpressions.Match m = RelativeTimeRegex().Match(html);
+            if (!m.Success || !DateTimeOffset.TryParse(m.Groups[1].Value, out DateTimeOffset at))
+            {
+                _logger.LogInformation("SelfUpdate: release page has no relative-time for {Tag}", tag);
+                return null;
+            }
+            string time = at.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
+            _logger.LogInformation("SelfUpdate: release time via web route for {Tag}: {Time}", tag, time);
+            return time;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogInformation(ex, "SelfUpdate: release time unavailable via web route");
+            return null;
+        }
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("datetime=\"(\\d{4}-\\d{2}-\\d{2}T[^\"]+)\"")]
+    private static partial System.Text.RegularExpressions.Regex RelativeTimeRegex();
 
     public static async Task<string?> TryRenderMarkdownAsync(string markdown, CancellationToken ct)
     {

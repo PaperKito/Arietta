@@ -62,7 +62,11 @@ public sealed partial class GameBizIcon
 
             if (Path.IsPathRooted(iconPath) && File.Exists(iconPath))
             {
-                return new BitmapImage(new Uri(iconPath));
+
+                return new BitmapImage(new Uri(iconPath))
+                {
+                    CreateOptions = BitmapCreateOptions.IgnoreImageCache,
+                };
             }
             string file = Path.Combine(AppContext.BaseDirectory, "Assets", "Image", "Game", Path.GetFileName(iconPath));
             return new BitmapImage(new Uri(file));

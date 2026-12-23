@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
 
 namespace Arietta.Features.GamePacks;
 
@@ -17,6 +19,11 @@ public static class GamePackLauncher
 
     public static LaunchResult Launch(GamePack pack)
     {
+        if (pack.Launch.UseProvider)
+        {
+            return LaunchByProvider(pack);
+        }
+
         string? exe = pack.ExePath;
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
         {
@@ -62,6 +69,52 @@ public static class GamePackLauncher
         catch (Exception ex)
         {
             AppConfig.GetLogger("GamePack").LogError(ex, "Failed to launch pack {Id}", pack.Id);
+            return new(ex.Message, 0, 0);
+        }
+    }
+
+    private static LaunchResult LaunchByProvider(GamePack pack)
+    {
+        try
+        {
+            string method = string.IsNullOrWhiteSpace(pack.Launch.ProviderMethod)
+                ? "launch"
+                : pack.Launch.ProviderMethod!;
+            if (!GamePackService.CanProvide(pack, method))
+            {
+                string error = "该游戏包没有配置启动方法";
+                Arietta.Helpers.InAppToast.MainWindow?.ErrorSingle(error);
+                return new(error, 0, 0);
+            }
+
+            string? gameRoot = GamePackService.GetGameRoot(pack);
+            var req = new System.Text.Json.Nodes.JsonObject
+            {
+                ["game_root"] = gameRoot ?? "",
+                ["server"] = pack.ServerCode ?? "",
+            };
+            JsonElement result = Task.Run(() => GamePackService.RunProviderAsync(pack, method, req, 30))
+                .GetAwaiter().GetResult();
+            int pid = 0;
+            if (result.ValueKind == JsonValueKind.Object
+                && (result.TryGetProperty("game_pid", out JsonElement pidEl)
+                    || result.TryGetProperty("pid", out pidEl))
+                && pidEl.TryGetInt32(out int parsed))
+            {
+                pid = parsed;
+            }
+            if (pid <= 0)
+            {
+                string error = "启动失败：未获取到游戏进程";
+                Arietta.Helpers.InAppToast.MainWindow?.ErrorSingle(error);
+                return new(error, 0, 0);
+            }
+            return new(null, pid, pid);
+        }
+        catch (Exception ex)
+        {
+            AppConfig.GetLogger("GamePack").LogError(ex, "Provider launch failed for {Id}", pack.Id);
+
             return new(ex.Message, 0, 0);
         }
     }

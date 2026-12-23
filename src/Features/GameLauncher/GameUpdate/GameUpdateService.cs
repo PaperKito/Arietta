@@ -950,6 +950,52 @@ public static class GameUpdateService
         return peak;
     }
 
+    private static long KrdiffPhysicalPeakBytes(IEnumerable<GameResourceGroupInfo>? groups)
+    {
+        long accDst = 0;
+        long accSrc = 0;
+        long peak = 0;
+        foreach (var g in groups ?? [])
+        {
+            long src = (g.SrcFiles ?? []).Sum(f => f.Size);
+            long dst = (g.DstFiles ?? []).Sum(f => f.Size);
+            accDst += dst;
+            long physical = accDst - accSrc;
+            if (physical > peak)
+            {
+                peak = physical;
+            }
+            accSrc += src;
+        }
+        return peak;
+    }
+
+    private static bool IsStagingOffDriveForVersion(GameBiz biz, string? version)
+    {
+        string? gameDir = string.IsNullOrWhiteSpace(version) ? null : GetGameDir(biz);
+        return gameDir is not null && IsStagingOffDrive(gameDir, GetStagingDir(biz, version!));
+    }
+
+    private static long KrdiffGameDiskPeakBytes(GameBiz biz, string? version, IEnumerable<GameResourceGroupInfo>? groups)
+        => IsStagingOffDriveForVersion(biz, version)
+            ? KrdiffNetPeakBytes(groups)
+            : KrdiffPhysicalPeakBytes(groups);
+
+    private static long KrdiffTotalRequiredBytes(
+        GameBiz biz, string? version, long downloadBytes, long ourExtra, long officialExtra)
+    {
+        long applyExtra = ourExtra > 0 ? ourExtra : officialExtra;
+        if (applyExtra <= 0)
+        {
+            return 0;
+        }
+        if (ourExtra > 0 && IsStagingOffDriveForVersion(biz, version))
+        {
+            return applyExtra;
+        }
+        return downloadBytes + applyExtra;
+    }
+
     private static async Task<TierPlanBuild?> BuildTierUpdatePlanAsync(
         GameBiz biz, GamePredownloadBranch branch, string tierName, string? localVersion)
     {
@@ -1089,9 +1135,8 @@ public static class GameUpdateService
             officialExtra += patch?.Ext?.RequiredDiskSpace > 0 ? patch.Ext.RequiredDiskSpace : 0;
         }
 
-        long ourGroupPeak = KrdiffNetPeakBytes(groups);
-        long applyExtra = ourGroupPeak > 0 ? ourGroupPeak : officialExtra;
-        long required = total + applyExtra;
+        long ourGroupPeak = KrdiffGameDiskPeakBytes(biz, version, groups);
+        long required = KrdiffTotalRequiredBytes(biz, version, total, ourGroupPeak, officialExtra);
         if (files.Count == 0 && patchFiles.Count == 0 && zipPackages.Count == 0)
         {
             return null;
@@ -1112,7 +1157,7 @@ public static class GameUpdateService
         {
             long liteDl = litePatchFiles.Sum(f => f.Size) + liteFiles.Sum(f => f.Size)
                 + liteZipPackages.Sum(z => z.Entries?.Sum(e => e.Size) ?? 0);
-            long litePeak = KrdiffNetPeakBytes(liteGroups);
+            long litePeak = KrdiffGameDiskPeakBytes(biz, version, liteGroups);
             long liteExtra = litePeak > 0 ? litePeak : 0;
 
             var (liteFinal, liteTier) = await ComputeLiteDisplayBytesAsync(biz, packMap, bundle, CancellationToken.None)
@@ -1127,7 +1172,7 @@ public static class GameUpdateService
                 version,
                 liteGroups.Count > 0 ? liteGroups : null,
                 litePatchFiles.Count > 0 ? litePatchFiles : null,
-                liteDl + liteExtra, liteFinalBytes, "lite", liteTier);
+                KrdiffTotalRequiredBytes(biz, version, liteDl, liteExtra, 0), liteFinalBytes, "lite", liteTier);
         }
         _logger.LogInformation(
             "Tier plan {Biz}/{Tier}: version {Version}, {Files} files, {Patches} patches, {Groups} groups, {Bytes} bytes, {Required} disk, lite={Lite}",
@@ -1242,9 +1287,8 @@ public static class GameUpdateService
         string? zipBaseUrl = patch?.BaseUrl;
 
         long officialExtra = patch?.Ext?.RequiredDiskSpace ?? 0;
-        long ourExtra = KrdiffNetPeakBytes(list.GroupInfos);
-        long applyExtra = ourExtra > 0 ? ourExtra : officialExtra;
-        long krPeak = applyExtra > 0 ? total + applyExtra : 0;
+        long ourExtra = KrdiffGameDiskPeakBytes(biz, target.Version, list.GroupInfos);
+        long krPeak = KrdiffTotalRequiredBytes(biz, target.Version, total, ourExtra, officialExtra);
         long zipPeak = patch is not null && patch.UnCompressSize > 0 && list.ZipInfos is { Count: > 0 }
             ? patch.Size + patch.UnCompressSize
             : 0;
@@ -1464,11 +1508,161 @@ public static class GameUpdateService
         }
     }
 
+    private static string StagingRootConfigKey(GameBiz biz) => $"UpdateStagingRoot_{biz}";
+
+    public static string? GetStagingRoot(GameBiz biz)
+    {
+        string? raw = AppConfig.GetConfig(StagingRootConfigKey(biz));
+        return string.IsNullOrWhiteSpace(raw) ? null : raw.Trim();
+    }
+
+    public static void SetStagingRoot(GameBiz biz, string? root)
+        => AppConfig.SetConfig(StagingRootConfigKey(biz), root?.Trim() ?? "");
+
     public static string GetStagingDir(GameBiz biz, string version)
     {
+        string? root = GetStagingRoot(biz);
+        if (!string.IsNullOrWhiteSpace(root) && Directory.Exists(root))
+        {
+            return Path.Combine(root, biz.ToString(), version);
+        }
         string? dir = GetGameDir(biz)
             ?? throw new InvalidOperationException(Localization.Lang.Instance.GameUpdate_NoGameDir);
         return Path.Combine(dir, "predownload", version);
+    }
+
+    private static bool IsStagingOffDrive(string gameDir, string stageDir)
+        => !string.Equals(
+            Path.GetPathRoot(Path.GetFullPath(gameDir)),
+            Path.GetPathRoot(Path.GetFullPath(stageDir)),
+            StringComparison.OrdinalIgnoreCase);
+
+    public static long EstimateStagingDriveBytes(DownloadPlan plan)
+        => plan.TotalBytes + (plan.KrdiffGroups?.Max(g => (g.DstFiles ?? []).Sum(f => f.Size)) ?? 0);
+
+    public static long ComputeGameDiskRequired(GameBiz biz, GameUpdateState state)
+        => ComputeGameDiskRequiredForPlan(biz, state.TargetVersion,
+            (state.SelectedScope == "lite" ? state.LitePlanInfo : null) ?? state.PlanInfo,
+            state.RequiredDiskSpace);
+
+    public static long ComputeGameDiskRequiredForPlan(
+        GameBiz biz, string? version, DownloadPlan? plan, long fallback)
+    {
+        if (plan?.KrdiffGroups is { Count: > 0 } groups)
+        {
+            long extra = KrdiffGameDiskPeakBytes(biz, version, groups);
+            if (extra > 0)
+            {
+                return extra;
+            }
+        }
+        return fallback;
+    }
+
+    public static async Task<(long MovedBytes, int Files)> MoveStagingAsync(
+        GameBiz biz, string version, DownloadPlan plan, string targetRoot,
+        bool keepCopy = false, IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        string sourceDir = GetStagingDir(biz, version);
+        string targetDir = Path.Combine(targetRoot, biz.ToString(), version);
+        if (string.Equals(Path.GetFullPath(sourceDir), Path.GetFullPath(targetDir), StringComparison.OrdinalIgnoreCase))
+        {
+            return (0, 0);
+        }
+        Directory.CreateDirectory(targetDir);
+
+        var entries = plan.StagedFiles
+            .GroupBy(f => f.Dest, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+        long totalBytes = entries.Sum(f => f.Size);
+        long moved = 0;
+        int count = 0;
+        void Report() => progress?.Report(totalBytes > 0 ? Math.Min(1.0, (double)moved / totalBytes) : 1.0);
+
+        bool sameDrive = string.Equals(
+            Path.GetPathRoot(Path.GetFullPath(sourceDir)),
+            Path.GetPathRoot(Path.GetFullPath(targetDir)),
+            StringComparison.OrdinalIgnoreCase);
+
+        foreach (var f in entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            string src = Path.Combine(sourceDir, f.Dest);
+            string dst = Path.Combine(targetDir, f.Dest);
+
+            if (File.Exists(dst) && new FileInfo(dst).Length == f.Size
+                && GameUpdateDownloader.VerifyMd5(dst, f.Md5, ct))
+            {
+                if (!keepCopy && File.Exists(src)) { try { File.Delete(src); } catch { } }
+                try { File.Delete(dst + ".part"); } catch { }
+                moved += f.Size; count++; Report();
+                continue;
+            }
+            if (!File.Exists(src))
+            {
+                continue;
+            }
+
+            if (new FileInfo(src).Length != f.Size || !GameUpdateDownloader.VerifyMd5(src, f.Md5, ct))
+            {
+                _logger.LogWarning("MoveStaging: skip bad source {Dest}", f.Dest);
+                continue;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+            if (sameDrive && !keepCopy)
+            {
+                File.Move(src, dst, true);
+            }
+            else
+            {
+                string tmp = dst + ".part";
+                try
+                {
+                    await Task.Run(() => File.Copy(src, tmp, true), ct);
+                    if (new FileInfo(tmp).Length != f.Size
+                        || !GameUpdateDownloader.VerifyMd5(tmp, f.Md5, ct))
+                    {
+                        throw new InvalidDataException(string.Format(
+                            Localization.Lang.Instance.GameUpdate_ErrFileChecksum, f.Dest));
+                    }
+                    File.Move(tmp, dst, true);
+                    if (!keepCopy) { File.Delete(src); }
+                }
+                catch
+                {
+                    try { File.Delete(tmp); } catch { }
+                    throw;
+                }
+            }
+            moved += f.Size; count++; Report();
+        }
+
+        string ledgerFile = Path.Combine(sourceDir, GameUpdateVerifiedLedger.FileName);
+        if (File.Exists(ledgerFile))
+        {
+            string dstLedger = Path.Combine(targetDir, GameUpdateVerifiedLedger.FileName);
+            if (sameDrive && !keepCopy) File.Move(ledgerFile, dstLedger, true);
+            else { File.Copy(ledgerFile, dstLedger, true); if (!keepCopy) File.Delete(ledgerFile); }
+        }
+        string srcTmp = Path.Combine(sourceDir, "apply_tmp");
+        if (Directory.Exists(srcTmp))
+        {
+            string dstTmp = Path.Combine(targetDir, "apply_tmp");
+            Directory.CreateDirectory(dstTmp);
+            foreach (string marker in Directory.EnumerateFiles(srcTmp))
+            {
+                string dstMarker = Path.Combine(dstTmp, Path.GetFileName(marker));
+                if (sameDrive && !keepCopy) File.Move(marker, dstMarker, true);
+                else { File.Copy(marker, dstMarker, true); if (!keepCopy) File.Delete(marker); }
+            }
+        }
+
+        SetStagingRoot(biz, targetRoot);
+        progress?.Report(1.0);
+        _logger.LogInformation("MoveStaging: {Biz}/{Ver} moved {Files} files ({Bytes} bytes) to {Dir}, keepCopy={Keep}",
+            biz, version, count, moved, targetDir, keepCopy);
+        return (moved, count);
     }
 
     private static long GetStagedPartBytes(GameBiz biz, string version)
@@ -1623,6 +1817,20 @@ public static class GameUpdateService
                 allowGameDirHits, appliedPatches?.Count ?? 0);
         }
         _logger.LogInformation("PrepareStaging: to download {Todo}/{Total}", todo.Count, directFiles.Count);
+
+        if (gameDir is not null && IsStagingOffDrive(gameDir, stageDir))
+        {
+            long maxGroupBytes = plan.KrdiffGroups?.Max(g => (g.DstFiles ?? []).Sum(f => f.Size)) ?? 0;
+            long needOnStage = todo.Sum(f => f.Size) + plan.ZipEntries.Sum(e => e.Size) + maxGroupBytes;
+            var stageDrive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(stageDir))!);
+            if (stageDrive.IsReady && stageDrive.AvailableFreeSpace < needOnStage)
+            {
+                _logger.LogWarning("PrepareStaging: staging drive free {Free} < need {Need}",
+                    stageDrive.AvailableFreeSpace, needOnStage);
+                throw new InvalidOperationException(string.Format(
+                    Localization.Lang.Instance.GameUpdate_ErrNotEnoughSpaceForPatch, GameUpdateSession.FormatSize(needOnStage)));
+            }
+        }
 
         if (todo.Count > 0 && hardLinkFromSiblings)
         {
@@ -2575,16 +2783,29 @@ public static class GameUpdateService
     {
         var groups = plan.KrdiffGroups!;
         int total = groups.Count;
-        long maxGroupBytes = groups.Max(g => (g.DstFiles ?? []).Sum(f => f.Size));
+        string tempDir = Path.Combine(stageDir, "apply_tmp");
 
+        bool offDrive = IsStagingOffDrive(gameDir, tempDir);
+        long gamePeakBytes = offDrive ? KrdiffNetPeakBytes(groups) : KrdiffPhysicalPeakBytes(groups);
         long free = new DriveInfo(Path.GetPathRoot(gameDir)!).AvailableFreeSpace;
-        if (free < maxGroupBytes)
+        if (free < gamePeakBytes)
         {
             throw new InvalidOperationException(string.Format(
-                Localization.Lang.Instance.GameUpdate_ErrNotEnoughSpaceForPatch, GameUpdateSession.FormatSize(maxGroupBytes)));
+                Localization.Lang.Instance.GameUpdate_ErrNotEnoughSpaceForPatch, GameUpdateSession.FormatSize(gamePeakBytes)));
+        }
+        if (offDrive)
+        {
+
+            long maxGroupBytes = groups.Max(g => (g.DstFiles ?? []).Sum(f => f.Size));
+            long stageFree = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(tempDir))!).AvailableFreeSpace;
+            if (stageFree < maxGroupBytes)
+            {
+                _logger.LogWarning("krpdiff: staging drive free {Free} < largest group dst {Need}", stageFree, maxGroupBytes);
+                throw new InvalidOperationException(string.Format(
+                    Localization.Lang.Instance.GameUpdate_ErrNotEnoughSpaceForPatch, GameUpdateSession.FormatSize(maxGroupBytes)));
+            }
         }
 
-        string tempDir = Path.Combine(stageDir, "apply_tmp");
         Directory.CreateDirectory(tempDir);
 
         int CountValidMarkers() => Enumerable.Range(0, total).Count(i =>
@@ -2604,7 +2825,8 @@ public static class GameUpdateService
         long applyTotalBytes = totalBytes > 0 ? totalBytes : plan.TotalBytes;
         var report = MakeThrottledReporter(progress, applyTotalBytes, DownloadPhase.Patching,
             overall: (done, _) => effectiveUnits > 0 ? (double)(doneOffset + done) / effectiveUnits : 1.0);
-        _logger.LogInformation("krpdiff: {Count} patch groups, largest dst {Bytes}, temp {Dir}", total, maxGroupBytes, tempDir);
+        _logger.LogInformation("krpdiff: {Count} patch groups, game disk peak {Bytes}, offDrive {OffDrive}, temp {Dir}",
+            total, gamePeakBytes, offDrive, tempDir);
         long patchBytes = byteOffset;
 
         var reportGate = new object();

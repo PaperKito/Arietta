@@ -52,6 +52,8 @@ public sealed partial class MainView : UserControl
 
         Features.GamePacks.GamePackService.Changed += OnPackEnableChanged;
 
+        Features.GamePacks.GamePackService.PacksInstalled += OnPackInstalled;
+
         BackgroundGallery.SelectionChanged += OnBackgroundChanged;
         DynamicBackgroundStore.Updated += OnBackgroundChanged;
 
@@ -78,6 +80,9 @@ public sealed partial class MainView : UserControl
                 string? poster = item.IsOfficial ? DynamicBackgroundStore.GetLocal(CurrentGameBiz)?.PosterPath : null;
                 Image_Background.Source = poster is { Length: > 0 }
                     ? new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(poster))
+                    {
+                        CreateOptions = Microsoft.UI.Xaml.Media.Imaging.BitmapCreateOptions.IgnoreImageCache,
+                    }
                     : null;
                 DynamicBgHost.Play(video);
 
@@ -125,7 +130,11 @@ public sealed partial class MainView : UserControl
             Image_Slogan.Visibility = Visibility.Collapsed;
             return;
         }
-        Image_Slogan.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(path));
+
+        Image_Slogan.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(path))
+        {
+            CreateOptions = Microsoft.UI.Xaml.Media.Imaging.BitmapCreateOptions.IgnoreImageCache,
+        };
         Image_Slogan.Visibility = Visibility.Visible;
     }
 
@@ -192,9 +201,26 @@ public sealed partial class MainView : UserControl
             {
 
                 MainView_Frame.Content = null;
+                LoadCustomBackground(null, null);
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+
+            AppConfig.GetLogger("MainView").LogWarning(ex, "OnPackEnableChanged failed");
+        }
+    }
+
+    private void OnPackInstalled()
+    {
+        if (DispatcherQueue.HasThreadAccess)
+        {
+            GameSelectorControl.ReloadGames();
+        }
+        else
+        {
+            DispatcherQueue.TryEnqueue(() => GameSelectorControl.ReloadGames());
+        }
     }
 
     private void GameSelector_CurrentGameChanged(object? sender, GameBiz biz)

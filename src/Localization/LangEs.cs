@@ -46,6 +46,7 @@ internal static class LangEs
         ["GamePackPage_CapUpdate"] = "Actualizar",
         ["GamePackPage_AuthorVerified"] = "Verificado",
         ["GamePackPage_AuthorUnsigned"] = "Sin firmar (modificado localmente)",
+        ["GamePackPage_Details"] = "Página del proyecto",
         ["GamePackPage_SettingsEmpty"] = "Este paquete de juego no incluye una tabla de ajustes.",
         ["GamePackPage_GameRunning"] = "El juego está en ejecución; ciérralo antes de aplicar los ajustes",
         ["GamepadPage_Title"] = "Asignación del mando",

@@ -51,7 +51,8 @@
                                     Tag="0" />
                 <NavigationViewItem Content="{x:Bind lang:Lang.Instance.GameLauncherSettingDialog_StartupArguments, Mode=OneWay}"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Tag="1" />
+                                    Tag="1"
+                                    Visibility="{x:Bind LaunchArgumentsVisibility}" />
                 <NavigationViewItem Content="{x:Bind lang:Lang.Instance.GameLauncherSettingDialog_CustomBackground, Mode=OneWay}"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Tag="2" />

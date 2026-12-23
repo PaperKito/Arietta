@@ -241,6 +241,8 @@ public sealed class GamePack
                     Args = patch.Args ?? Launch.Args,
                     DecoyParent = Launch.DecoyParent,
                     RequireAdmin = Launch.RequireAdmin,
+                    UseProvider = Launch.UseProvider,
+                    ProviderMethod = Launch.ProviderMethod,
                 };
             }
             if (server.Provider is { } provider)
@@ -367,6 +369,10 @@ public sealed class GamePackLaunch
 
     public bool RequireAdmin { get; set; } = true;
 
+    public bool UseProvider { get; set; }
+
+    public string? ProviderMethod { get; set; }
+
 }
 
 
@@ -393,6 +399,8 @@ public sealed class GamePackAssets
 {
 
     public string? Background { get; set; }
+
+    public bool PreferPackBackground { get; set; }
 
     public string? Poster { get; set; }
 

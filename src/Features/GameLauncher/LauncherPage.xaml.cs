@@ -158,7 +158,8 @@ public sealed partial class LauncherPage : PageBase
             var result = Features.GamePacks.GamePackLauncher.Launch(pack);
             if (result.Error is { } error)
             {
-                InAppToast.MainWindow?.Error(error);
+
+                InAppToast.MainWindow?.ErrorSingle(error);
                 return null;
             }
             return result;
@@ -350,7 +351,8 @@ public sealed partial class LauncherPage : PageBase
             UpdateGameState();
             _ = RefreshUpdateStateAsync();
         }
-        var dialog = new GameLauncherSettingDialog(CurrentGameBiz, onLaunchTierChanged: OnLaunchTierChanged) { XamlRoot = this.XamlRoot };
+        var dialog = new GameLauncherSettingDialog(CurrentGameBiz, onLaunchTierChanged: OnLaunchTierChanged,
+            entry: ViewHost.MainView.CurrentGameEntry) { XamlRoot = this.XamlRoot };
         await dialog.ShowAsync();
         UpdateGameState();
     }
@@ -491,7 +493,8 @@ public sealed partial class LauncherPage : PageBase
             {
                 return;
             }
-            BackgroundGallery.SetSelectedId(CurrentGameBiz, BackgroundImages[index].Id);
+            BackgroundGallery.SetSelectedId(CurrentGameBiz, BackgroundImages[index].Id,
+                entry: ViewHost.MainView.CurrentGameEntry);
         }
         catch { }
     }
@@ -572,7 +575,8 @@ public sealed partial class LauncherPage : PageBase
     {
         if (e.ClickedItem is BackgroundItem item)
         {
-            BackgroundGallery.SetSelectedId(CurrentGameBiz, item.Id);
+            BackgroundGallery.SetSelectedId(CurrentGameBiz, item.Id,
+                entry: ViewHost.MainView.CurrentGameEntry);
         }
     }
 
@@ -582,7 +586,7 @@ public sealed partial class LauncherPage : PageBase
         try
         {
 
-            string folder = BackgroundGallery.GetFolder(CurrentGameBiz);
+            string folder = BackgroundGallery.GetFolder(CurrentGameBiz, ViewHost.MainView.CurrentGameEntry);
             Directory.CreateDirectory(folder);
             Process.Start(new ProcessStartInfo
             {
@@ -690,12 +694,15 @@ public sealed partial class LauncherPage : PageBase
 
     private async Task AddAndSelectBackgroundAsync(string sourcePath)
     {
-        string name = await BackgroundGallery.AddFileAsync(sourcePath, CurrentGameBiz);
+        var entry = ViewHost.MainView.CurrentGameEntry;
+        string name = await BackgroundGallery.AddFileAsync(sourcePath, CurrentGameBiz, entry);
 
-        BackgroundAccentService.Invalidate(Path.Combine(BackgroundGallery.GetFolder(CurrentGameBiz), name));
+        BackgroundAccentService.Invalidate(Path.Combine(BackgroundGallery.GetFolder(CurrentGameBiz, entry), name));
 
-        AppConfig.SetConfig(GameRegistry.GetEnableCustomBgConfigKey(CurrentGameBiz), "1");
-        BackgroundGallery.SetSelectedId(CurrentGameBiz, name);
+        AppConfig.SetConfig(entry is not null
+            ? GameRegistry.GetEnableCustomBgConfigKey(entry)
+            : GameRegistry.GetEnableCustomBgConfigKey(CurrentGameBiz), "1");
+        BackgroundGallery.SetSelectedId(CurrentGameBiz, name, entry: entry);
     }
 
     private void InitializeMainButtonState()
@@ -1562,7 +1569,7 @@ public sealed partial class LauncherPage : PageBase
             return;
         }
 
-        string? exe = GameRegistry.GetEnabledThirdPartyToolPath(CurrentGameBiz)
+        string? exe = (IsExternalGame ? null : GameRegistry.GetEnabledThirdPartyToolPath(CurrentGameBiz))
                       ?? GameRegistry.GetConfiguredExePath(ViewHost.MainView.CurrentGameEntry);
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
         {

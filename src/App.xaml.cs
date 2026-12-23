@@ -77,6 +77,8 @@ public partial class App : Application
 
         _ = Features.Setting.SelfUpdateService.AutoCheckAsync();
 
+        _ = Features.GamePacks.PackUpdateCheckService.RunStartupCheckAsync();
+
         if (AppConfig.CommandLineArgs.Contains("--fake-space-check")
             || Features.GameLauncher.SpaceCheckDialog.HasSimConfig())
         {
@@ -157,6 +159,8 @@ public partial class App : Application
 
     private Features.Setting.UpdateWindow? m_updateWindow;
 
+    public volatile bool SelfUpdatePending;
+
     private Features.Setting.UpdateWindow? m_whatsNewWindow;
 
     private Features.Setting.SelfUpdateInfo? m_pendingUpdateInfo;
@@ -189,6 +193,7 @@ public partial class App : Application
 
     public void ApplyUpdateInfo(Features.Setting.SelfUpdateInfo info)
     {
+        SelfUpdatePending = true;
         _uiDispatcherQueue.TryEnqueue(() =>
         {
 
@@ -242,6 +247,7 @@ public partial class App : Application
 
     public void ShowUpdateDialog(Features.Setting.SelfUpdateInfo info)
     {
+        SelfUpdatePending = true;
         _uiDispatcherQueue.TryEnqueue(() =>
         {
             try

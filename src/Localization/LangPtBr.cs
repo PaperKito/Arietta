@@ -46,6 +46,7 @@ internal static class LangPtBr
         ["GamePackPage_CapUpdate"] = "Atualizar",
         ["GamePackPage_AuthorVerified"] = "Verificado",
         ["GamePackPage_AuthorUnsigned"] = "Não assinado (modificado localmente)",
+        ["GamePackPage_Details"] = "Página do projeto",
         ["GamePackPage_SettingsEmpty"] = "Este pacote de jogo não fornece uma tabela de configurações.",
         ["GamePackPage_GameRunning"] = "O jogo está em execução; feche-o antes de aplicar as configurações",
         ["GamepadPage_Title"] = "Mapeamento do controle",

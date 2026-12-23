@@ -85,13 +85,36 @@ public static class BackgroundGallery
 
     public static string GetFolder(GameBiz biz) => Path.Combine(AppConfig.BackgroundFolder, biz.ToString());
 
+    public static string GetFolder(GameBiz biz, GameEntry? entry)
+        => entry?.Pack is { } pack ? Path.Combine(AppConfig.BackgroundFolder, pack.Id) : GetFolder(biz);
+
     public const string PackBackgroundId = "pack_background";
 
     public static List<BackgroundItem> GetItems(GameBiz biz, GameEntry? entry = null)
     {
         var items = new List<BackgroundItem>();
 
-        var local = GameRegistry.IsDynamicBgEnabled(biz) ? DynamicBackground.DynamicBackgroundStore.GetLocal(biz) : null;
+        BackgroundItem? packOfficial = null;
+        if (entry?.Pack is { Assets.PreferPackBackground: true } pack
+            && pack.ResolveAssetPath(pack.Assets.Background) is { } packBgPath)
+        {
+            packOfficial = new BackgroundItem
+            {
+                Id = OfficialId,
+                Name = Lang.Instance.Background_OfficialShort,
+                Description = Lang.Instance.Background_Official,
+                BadgeGlyph = "\uE91B",
+                BadgeVisibility = Visibility.Visible,
+                FilePath = packBgPath,
+                Kind = IsVideoPath(packBgPath) ? BackgroundKind.Video : BackgroundKind.Image,
+                IsOfficial = true,
+                DeclaredAccent = AccentColorHelper.ParseColor(pack.Assets.AccentColor),
+            };
+            items.Add(packOfficial);
+        }
+
+        var local = packOfficial is null && GameRegistry.IsDynamicBgEnabled(biz)
+            ? DynamicBackground.DynamicBackgroundStore.GetLocal(biz) : null;
         if (local is not null)
         {
             items.Add(new BackgroundItem
@@ -124,9 +147,9 @@ public static class BackgroundGallery
             }
         }
 
-        if (GameRegistry.IsCustomBgEnabled(biz))
+        if (entry is not null ? GameRegistry.IsCustomBgEnabled(entry) : GameRegistry.IsCustomBgEnabled(biz))
         {
-            foreach (string file in ListBackgroundFiles(biz))
+            foreach (string file in ListBackgroundFiles(biz, entry))
             {
                 string name = Path.GetFileNameWithoutExtension(file);
                 items.Add(new BackgroundItem
@@ -147,7 +170,7 @@ public static class BackgroundGallery
     public static BackgroundItem? Resolve(GameBiz biz, GameEntry? entry = null)
     {
         var items = GetItems(biz, entry);
-        string? id = GetSelectedId(biz);
+        string? id = GetSelectedId(biz, entry);
         if (id is { Length: > 0 })
         {
             if (items.FirstOrDefault(x => x.Id == id) is { } picked)
@@ -164,7 +187,9 @@ public static class BackgroundGallery
         else
         {
 
-            string? legacyCustom = GameRegistry.GetCustomBgPath(biz);
+            string? legacyCustom = entry is not null
+                ? GameRegistry.GetCustomBgPath(entry)
+                : GameRegistry.GetCustomBgPath(biz);
             if (legacyCustom is { Length: > 0 })
             {
                 string name = Path.GetFileName(legacyCustom);
@@ -195,25 +220,27 @@ public static class BackgroundGallery
         };
     }
 
-    public static string? GetSelectedId(GameBiz biz)
+    public static string? GetSelectedId(GameBiz biz, GameEntry? entry = null)
     {
-        string? id = AppConfig.GetConfig(GameRegistry.GetSelectedBgConfigKey(biz));
+        string key = entry is not null ? GameRegistry.GetSelectedBgConfigKey(entry) : GameRegistry.GetSelectedBgConfigKey(biz);
+        string? id = AppConfig.GetConfig(key);
         return string.IsNullOrWhiteSpace(id) ? null : id;
     }
 
-    public static void SetSelectedId(GameBiz biz, string? id, bool notify = true)
+    public static void SetSelectedId(GameBiz biz, string? id, bool notify = true, GameEntry? entry = null)
     {
-        AppConfig.SetConfig(GameRegistry.GetSelectedBgConfigKey(biz), string.IsNullOrWhiteSpace(id) ? null : id);
+        string key = entry is not null ? GameRegistry.GetSelectedBgConfigKey(entry) : GameRegistry.GetSelectedBgConfigKey(biz);
+        AppConfig.SetConfig(key, string.IsNullOrWhiteSpace(id) ? null : id);
         if (notify)
         {
             SelectionChanged?.Invoke(null, biz);
         }
     }
 
-    public static async Task<string> AddFileAsync(string sourcePath, GameBiz biz)
+    public static async Task<string> AddFileAsync(string sourcePath, GameBiz biz, GameEntry? entry = null)
     {
         string name = Path.GetFileName(sourcePath);
-        string folder = GetFolder(biz);
+        string folder = GetFolder(biz, entry);
         string target = Path.Combine(folder, name);
         if (string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
         {
@@ -227,12 +254,12 @@ public static class BackgroundGallery
         return name;
     }
 
-    private static IEnumerable<string> ListBackgroundFiles(GameBiz biz)
+    private static IEnumerable<string> ListBackgroundFiles(GameBiz biz, GameEntry? entry = null)
     {
         var files = new List<string>();
         try
         {
-            string folder = GetFolder(biz);
+            string folder = GetFolder(biz, entry);
             if (Directory.Exists(folder))
             {
                 files.AddRange(Directory.GetFiles(folder)
@@ -243,7 +270,7 @@ public static class BackgroundGallery
         catch { }
         try
         {
-            if (Directory.Exists(Folder))
+            if (entry?.Pack is null && Directory.Exists(Folder))
             {
 
                 files.AddRange(Directory.GetFiles(Folder)

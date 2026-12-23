@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 
 namespace Arietta.Features.KuroBbs;
 
@@ -46,7 +47,7 @@ public sealed class KuroBbsSettingsFlyout
         RebuildCard();
         root.Children.Add(_card);
 
-        root.Children.Add(MakeSectionLabel(Lang.Instance.KuroBbs_SettingsAccount));
+        root.Children.Add(MakeSectionLabel(Lang.Instance.KuroBbs_ManageAccounts));
         root.Children.Add(_accountRows);
         RebuildAccountRows();
 
@@ -136,20 +137,13 @@ public sealed class KuroBbsSettingsFlyout
 
     private FrameworkElement BuildHeader()
     {
-        var title = new StackPanel { Spacing = 1, Margin = new Thickness(0, 0, 0, 4) };
-        title.Children.Add(new TextBlock
+        return new TextBlock
         {
             Text = Lang.Instance.KuroBbs_Settings,
             FontSize = 15,
             FontWeight = FontWeights.SemiBold,
-        });
-        title.Children.Add(new TextBlock
-        {
-            Text = Lang.Instance.KuroBbs_SettingsAccount,
-            FontSize = 10,
-            Foreground = SecondaryBrush(),
-        });
-        return title;
+            Margin = new Thickness(0, 0, 0, 4),
+        };
     }
 
     private void RebuildCard()
@@ -180,7 +174,7 @@ public sealed class KuroBbsSettingsFlyout
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var avatar = BuildAvatar(account, name, 44);
+        var avatar = BuildAvatar(account, name, 48);
         Grid.SetColumn(avatar, 0);
         grid.Children.Add(avatar);
 
@@ -290,7 +284,7 @@ public sealed class KuroBbsSettingsFlyout
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var avatar = BuildAvatar(account, name, 28);
+        var avatar = BuildAvatar(account, name, 40);
         Grid.SetColumn(avatar, 0);
         row.Children.Add(avatar);
 
@@ -504,7 +498,14 @@ public sealed class KuroBbsSettingsFlyout
         };
         if (source is not null)
         {
-            border.Child = new Image { Source = source, Stretch = Stretch.UniformToFill };
+
+            border.Child = new Image
+            {
+                Source = source,
+                Stretch = Stretch.UniformToFill,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new ScaleTransform { ScaleX = 1.2, ScaleY = 1.2 },
+            };
         }
         else
         {

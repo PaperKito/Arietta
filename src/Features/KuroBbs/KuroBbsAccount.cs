@@ -147,21 +147,14 @@ public static class KuroBbsAccountStore
     public static void AddOrUpdate(KuroBbsAccount account, bool setCurrent = true)
     {
         EnsureLoaded();
-        var existing = _accounts.FindIndex(a => SameAccount(a, account));
-        if (existing < 0)
-        {
-
-            existing = _accounts.FindIndex(a => a.Token == account.Token
-                && (string.IsNullOrEmpty(a.RoleId) || string.IsNullOrEmpty(account.RoleId)));
-        }
+        int existing = FindAccountIndex(_accounts, account);
         if (existing >= 0)
         {
 
-            if (string.IsNullOrEmpty(account.Phone))
+            if (!ReferenceEquals(_accounts[existing], account))
             {
-                account.Phone = _accounts[existing].Phone;
+                MergeInto(_accounts[existing], account);
             }
-            _accounts[existing] = account;
             if (setCurrent)
             {
                 _currentIndex = existing;
@@ -180,15 +173,88 @@ public static class KuroBbsAccountStore
         Persist();
     }
 
-    private static bool SameAccount(KuroBbsAccount a, KuroBbsAccount b)
+    private static string? Identity(KuroBbsAccount a)
     {
-        if (a.Token != b.Token)
+        if (!string.IsNullOrWhiteSpace(a.UserId))
         {
-            return false;
+            return "u:" + a.UserId.Trim();
         }
-        return string.Equals(a.RoleId, b.RoleId, StringComparison.OrdinalIgnoreCase)
-            || string.IsNullOrEmpty(a.RoleId) || string.IsNullOrEmpty(b.RoleId);
+        if (!string.IsNullOrWhiteSpace(a.RoleId))
+        {
+            return "r:" + a.RoleId.Trim();
+        }
+        if (!string.IsNullOrWhiteSpace(a.Token))
+        {
+            return "t:" + a.Token.Trim();
+        }
+        return null;
     }
+
+    private static int FindAccountIndex(List<KuroBbsAccount> list, KuroBbsAccount account)
+    {
+        int byRef = list.FindIndex(a => ReferenceEquals(a, account));
+        if (byRef >= 0)
+        {
+            return byRef;
+        }
+        string? key = Identity(account);
+        if (key is not null)
+        {
+            int byId = list.FindIndex(a => Identity(a) == key);
+            if (byId >= 0)
+            {
+                return byId;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(account.Token))
+        {
+            int byToken = list.FindIndex(a => a.Token == account.Token);
+            if (byToken >= 0)
+            {
+                return byToken;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(account.RoleId))
+        {
+            return list.FindIndex(a => string.Equals(a.RoleId, account.RoleId, StringComparison.OrdinalIgnoreCase));
+        }
+        return -1;
+    }
+
+    private static void MergeInto(KuroBbsAccount target, KuroBbsAccount incoming)
+    {
+        target.Token = Pick(incoming.Token, target.Token);
+        target.Did = Pick(incoming.Did, target.Did);
+        target.Phone = Pick(incoming.Phone, target.Phone);
+        target.UserId = Pick(incoming.UserId, target.UserId);
+        target.UserName = Pick(incoming.UserName, target.UserName);
+        target.RoleId = Pick(incoming.RoleId, target.RoleId);
+        target.ServerId = Pick(incoming.ServerId, target.ServerId);
+        target.PgrRoleId = Pick(incoming.PgrRoleId, target.PgrRoleId);
+        target.PgrServerId = Pick(incoming.PgrServerId, target.PgrServerId);
+        target.PgrRoleName = Pick(incoming.PgrRoleName, target.PgrRoleName);
+        target.PgrAvatarUrl = Pick(incoming.PgrAvatarUrl, target.PgrAvatarUrl);
+        target.RoleName = Pick(incoming.RoleName, target.RoleName);
+        target.AvatarUrl = Pick(incoming.AvatarUrl, target.AvatarUrl);
+        target.KuroAvatarUrl = Pick(incoming.KuroAvatarUrl, target.KuroAvatarUrl);
+        if (incoming.Level > 0)
+        {
+            target.Level = incoming.Level;
+        }
+        if (incoming.PgrLevel > 0)
+        {
+            target.PgrLevel = incoming.PgrLevel;
+        }
+        target.HasPgrRole = incoming.HasPgrRole ?? target.HasPgrRole;
+        if (incoming.PgrRoleCheckedAt > target.PgrRoleCheckedAt)
+        {
+            target.PgrRoleCheckedAt = incoming.PgrRoleCheckedAt;
+        }
+    }
+
+
+    private static string Pick(string newer, string older)
+        => !string.IsNullOrWhiteSpace(newer) ? newer : older;
 
     public static async Task<bool> EnsurePgrRoleAsync(KuroBbsAccount account)
     {
@@ -315,23 +381,64 @@ public static class KuroBbsAccountStore
         {
             string? protectedJson = AppConfig.GetConfig(KeyAccounts);
             string? json = DpapiProtector.Unprotect(protectedJson ?? "");
+            string? currentRaw = AppConfig.GetConfig(KeyCurrent);
+            string? pgrRaw = AppConfig.GetConfig(KeyCurrentPgr);
+            _ = int.TryParse(currentRaw, out int oldCurrent);
+            _ = int.TryParse(pgrRaw, out int oldPgr);
             if (!string.IsNullOrEmpty(json))
             {
-                _accounts = JsonSerializer.Deserialize<List<KuroBbsAccount>>(json) ?? [];
+                var loaded = JsonSerializer.Deserialize<List<KuroBbsAccount>>(json) ?? [];
 
-                _accounts = _accounts
-                    .GroupBy(a => $"{a.Token}|{a.RoleId}", StringComparer.OrdinalIgnoreCase)
-                    .Select(g => g.First())
-                    .ToList();
+                _accounts = [];
+                var indexMap = new int[loaded.Count];
+                for (int i = 0; i < loaded.Count; i++)
+                {
+                    int existing = FindAccountIndex(_accounts, loaded[i]);
+                    if (existing >= 0)
+                    {
+                        MergeInto(_accounts[existing], loaded[i]);
+                        indexMap[i] = existing;
+                    }
+                    else
+                    {
+                        indexMap[i] = _accounts.Count;
+                        _accounts.Add(loaded[i]);
+                    }
+                }
+                _currentIndex = MapIndex(indexMap, oldCurrent, _accounts.Count);
+                _pgrIndex = MapIndex(indexMap, oldPgr, _accounts.Count);
+                if (_accounts.Count != loaded.Count)
+                {
+                    Persist();
+                }
             }
-            _ = int.TryParse(AppConfig.GetConfig(KeyCurrent), out _currentIndex);
+            else
+            {
+                _currentIndex = 0;
+                _pgrIndex = 0;
+            }
 
-            _pgrIndex = _currentIndex;
-            _ = int.TryParse(AppConfig.GetConfig(KeyCurrentPgr), out _pgrIndex);
+            if (string.IsNullOrEmpty(pgrRaw))
+            {
+                _pgrIndex = _currentIndex;
+            }
         }
         catch
         {
             _accounts = [];
         }
+    }
+
+    private static int MapIndex(int[] map, int oldIndex, int count)
+    {
+        if (count == 0)
+        {
+            return 0;
+        }
+        if (oldIndex < 0 || oldIndex >= map.Length)
+        {
+            return Math.Clamp(oldIndex, 0, count - 1);
+        }
+        return Math.Clamp(map[oldIndex], 0, count - 1);
     }
 }

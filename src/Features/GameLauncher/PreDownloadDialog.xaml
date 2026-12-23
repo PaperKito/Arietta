@@ -167,6 +167,27 @@
                 </StackPanel>
             </Border>
 
+            <Grid Margin="0,10,0,0"
+                  ColumnSpacing="8"
+                  Visibility="{x:Bind StagingDriveVisible}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           IsTextScaleFactorEnabled="False"
+                           Text="{x:Bind lang:Lang.Instance.GameUpdate_StagingLocation, Mode=OneWay}" />
+                <Button x:Name="Button_ChooseStagingDrive"
+                        Grid.Column="1"
+                        Click="Button_ChooseStagingDrive_Click"
+                        Content="{x:Bind lang:Lang.Instance.SpaceCheck_MoveStaging, Mode=OneWay}"
+                        FontSize="12"
+                        IsTextScaleFactorEnabled="False" />
+            </Grid>
+
             <TextBlock Margin="1,8,1,0"
                        FontSize="12"
                        Foreground="{ThemeResource SystemFillColorCautionBrush}"

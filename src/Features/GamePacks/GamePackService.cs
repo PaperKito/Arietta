@@ -27,6 +27,10 @@ public static class GamePackService
 
     public static event Action? Changed;
 
+    public static event Action? PacksInstalled;
+
+    public static void NotifyPacksInstalled() => PacksInstalled?.Invoke();
+
     public static void Reload()
     {
         _packs.Clear();
@@ -138,8 +142,19 @@ public static class GamePackService
         Changed?.Invoke();
     }
 
-    private static string GroupKeyFor(GamePack pack)
+    public static string GroupKeyFor(GamePack pack)
         => string.IsNullOrEmpty(pack.GroupId) ? pack.Id : pack.GroupId;
+
+    public static string? EffectiveVersion(GamePack pack)
+    {
+        string? installed = AppConfig.GetConfig(InstalledVersionConfigKey(GroupKeyFor(pack)));
+        return !string.IsNullOrWhiteSpace(installed) ? installed : pack.Version;
+    }
+
+    public static void SetInstalledVersion(string groupKey, string? version)
+        => AppConfig.SetConfig(InstalledVersionConfigKey(groupKey), string.IsNullOrWhiteSpace(version) ? null : version.Trim());
+
+    private static string InstalledVersionConfigKey(string id) => $"PackInstalledVersion_{id}";
 
 
     private static string EnabledConfigKey(string id) => $"PackEnabled_{id}";
@@ -330,6 +345,30 @@ public static class GamePackService
     public static bool CanProvide(GamePack pack, string method)
         => Arietta.Features.PluginHost.PluginLoader.ForPack(pack.PluginId)?.Handles(method) == true
            || (pack.Provider is { } p && !string.IsNullOrWhiteSpace(p.Command));
+
+    public static string? GetGameRoot(GamePack pack)
+    {
+
+        try
+        {
+            string? exe = ResolveExe(pack);
+            if (!string.IsNullOrWhiteSpace(exe))
+            {
+                string? dir = Path.GetDirectoryName(exe);
+                if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
+                {
+                    return dir;
+                }
+            }
+        }
+        catch
+        {
+
+        }
+        return SearchExe(pack) is { } found
+            ? Path.GetDirectoryName(found)
+            : null;
+    }
 
     private static (string Code, string Message) ReadProviderError(JsonElement root)
     {

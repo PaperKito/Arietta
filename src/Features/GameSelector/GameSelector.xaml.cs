@@ -130,11 +130,6 @@ public sealed partial class GameSelector : UserControl
         try
         {
 
-            if (AppConfig.GetConfig("WelcomeShown") == "1" && AppConfig.GetConfig("CurrentGameBiz") is null)
-            {
-                AppConfig.SetConfig("CurrentGameBiz", GameBiz.WutheringWavesGlobal.ToString());
-            }
-
             CurrentGameEntry = GameRegistry.FindEntry(AppConfig.GetConfig("CurrentGameBiz"));
             if (CurrentGameEntry is not null)
             {
@@ -342,6 +337,8 @@ public sealed partial class GameSelector : UserControl
     public void ReloadGames()
     {
         GameRegistry.Invalidate();
+
+        _installedSignature = null;
         GameBizIcons.CollectionChanged -= GameBizIcons_CollectionChanged;
         try
         {
@@ -631,12 +628,12 @@ public sealed partial class GameSelector : UserControl
         if (InstalledPanel.Visibility == Visibility.Visible
             || (!includeSwitcher && IsFullBackgroundOpen)
             || !GameIconsAreaVisible
-            || Grid_GameIconsArea.ActualWidth <= 0) return false;
+            || GameIconsHoverHost.ActualWidth <= 0) return false;
         try
         {
-            GeneralTransform transform = Grid_GameIconsArea.TransformToVisual(this);
+            GeneralTransform transform = GameIconsHoverHost.TransformToVisual(this);
             Rect bounds = transform.TransformBounds(
-                new Rect(0, 0, Grid_GameIconsArea.ActualWidth, Grid_GameIconsArea.ActualHeight));
+                new Rect(0, 0, GameIconsHoverHost.ActualWidth, GameIconsHoverHost.ActualHeight));
             left = bounds.X;
             right = bounds.X + bounds.Width;
             return right > left;
@@ -670,45 +667,16 @@ public sealed partial class GameSelector : UserControl
         GameIconsAreaVisible = false;
     }
 
-    private void GameIconsHoverStrip_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    private void GameIconsHoverHost_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
         if (IsFullBackgroundOpen) return;
         GameIconsAreaVisible = true;
     }
 
-    private void GameIconsHoverStrip_PointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    private void GameIconsHoverHost_PointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
         if (IsFullBackgroundOpen || IsPinned) return;
-        Point point = e.GetCurrentPoint(this).Position;
-        DispatcherQueue.TryEnqueue(() => HideGameIconsIfOutside(point));
-    }
-
-    private void Grid_GameIconsArea_PointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-    {
-        if (IsFullBackgroundOpen || IsPinned) return;
-        Point point = e.GetCurrentPoint(this).Position;
-        DispatcherQueue.TryEnqueue(() => HideGameIconsIfOutside(point));
-    }
-
-    private void HideGameIconsIfOutside(Point point)
-    {
-        if (IsFullBackgroundOpen || IsPinned) return;
-        if (IsPointInside(Grid_GameIconsArea, point) || IsPointInside(GameIconsHoverStrip, point)) return;
         GameIconsAreaVisible = false;
-    }
-
-    private bool IsPointInside(FrameworkElement element, Point point)
-    {
-        try
-        {
-            GeneralTransform transform = element.TransformToVisual(this);
-            Rect bounds = transform.TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
-            return bounds.Contains(point);
-        }
-        catch
-        {
-            return false;
-        }
     }
 
 
@@ -777,13 +745,13 @@ public sealed partial class GameSelector : UserControl
     {
         if (inSwitcher)
         {
-            Grid_GameIconsArea.HorizontalAlignment = HorizontalAlignment.Center;
-            Grid_GameIconsArea.Margin = new Thickness(0);
+            GameIconsHoverHost.HorizontalAlignment = HorizontalAlignment.Center;
+            GameIconsHoverHost.Margin = new Thickness(0);
         }
         else
         {
-            Grid_GameIconsArea.HorizontalAlignment = HorizontalAlignment.Left;
-            Grid_GameIconsArea.Margin = new Thickness(56, 0, 0, 0);
+            GameIconsHoverHost.HorizontalAlignment = HorizontalAlignment.Left;
+            GameIconsHoverHost.Margin = new Thickness(56, 0, 0, 0);
         }
         DispatcherQueue.TryEnqueue(UpdateDragRectangles);
     }
@@ -915,7 +883,6 @@ public sealed partial class GameSelector : UserControl
             Border_FullBackground.Visibility = Visibility.Visible;
         }
         Border_FullBackground.IsHitTestVisible = true;
-        GameIconsHoverStrip.IsHitTestVisible = false;
         ApplyGameIconsAreaPlacement(inSwitcher: true);
         GameIconsAreaVisible = true;
 
@@ -930,7 +897,6 @@ public sealed partial class GameSelector : UserControl
     private void HideFullBackground()
     {
         IsFullBackgroundOpen = false;
-        GameIconsHoverStrip.IsHitTestVisible = true;
 
         Border_FullBackground.OpacityTransition = new ScalarTransition();
         Border_FullBackground.Opacity = 0;

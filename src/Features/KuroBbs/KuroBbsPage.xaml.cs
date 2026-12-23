@@ -268,9 +268,11 @@ public sealed partial class KuroBbsPage : PageBase
                 account.UserName = name;
                 dirty = true;
             }
-            if (string.IsNullOrWhiteSpace(account.KuroAvatarUrl) && !string.IsNullOrWhiteSpace(data.HeadUrl))
+
+            string head = data.HeadUrl.Trim();
+            if (head.Length > 0 && head != account.KuroAvatarUrl)
             {
-                account.KuroAvatarUrl = data.HeadUrl.Trim();
+                account.KuroAvatarUrl = head;
                 dirty = true;
             }
             if (dirty)
@@ -486,6 +488,8 @@ public sealed partial class KuroBbsPage : PageBase
         }
         try
         {
+
+            await RefreshOtherWuwaAccountsAsync(account);
             var roles = await KuroBbsClient.Instance.SeekGameRoleAsync(account.Token);
             if (roles is { IsSuccess: true, Data: { Count: > 0 } } )
             {
@@ -525,6 +529,43 @@ public sealed partial class KuroBbsPage : PageBase
             KuroBbsUi.HandleException(ex, Lang.Instance.KuroBbs_RefreshInfo);
         }
         UpdateAccountBar();
+    }
+
+    private static async Task RefreshOtherWuwaAccountsAsync(KuroBbsAccount current)
+    {
+        foreach (var other in KuroBbsAccountStore.Accounts.ToList())
+        {
+            if (ReferenceEquals(other, current) || string.IsNullOrWhiteSpace(other.Token))
+            {
+                continue;
+            }
+            try
+            {
+                var roles = await KuroBbsClient.Instance.SeekGameRoleAsync(other.Token);
+                if (roles is not { IsSuccess: true, Data: { Count: > 0 } })
+                {
+                    continue;
+                }
+
+                var role = roles.Data.FirstOrDefault(r => string.Equals(r.RoleId, other.RoleId, StringComparison.OrdinalIgnoreCase))
+                    ?? roles.Data[0];
+                other.UserId = role.UserId;
+                other.RoleId = role.RoleId;
+                other.ServerId = role.ServerId;
+                other.RoleName = role.RoleName;
+                other.AvatarUrl = role.AvatarUrl;
+                if (role.Level > 0)
+                {
+                    other.Level = role.Level;
+                }
+                await BackfillKuroUserNameAsync(other);
+                KuroBbsAccountStore.AddOrUpdate(other, setCurrent: false);
+            }
+            catch
+            {
+
+            }
+        }
     }
 
     private void NavigationView_KuroBbs_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)

@@ -46,6 +46,7 @@ internal static class LangJa
         ["GamePackPage_CapUpdate"] = "更新",
         ["GamePackPage_AuthorVerified"] = "検証済み",
         ["GamePackPage_AuthorUnsigned"] = "未署名（ローカルで変更）",
+        ["GamePackPage_Details"] = "プロジェクトページ",
         ["GamePackPage_SettingsEmpty"] = "このゲームパックには設定表がありません。",
         ["GamePackPage_GameRunning"] = "ゲームが実行中です。設定を適用する前にゲームを終了してください",
         ["GamepadPage_Title"] = "コントローラーマッピング",

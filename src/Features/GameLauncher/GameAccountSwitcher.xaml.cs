@@ -76,10 +76,6 @@ public sealed partial class GameAccountSwitcher : UserControl
             if (SetProperty(ref field, value))
             {
                 OnPropertyChanged(nameof(EditToolTip));
-                if (Button_Edit is not null)
-                {
-                    Button_Edit.Flyout = IsPackMode ? null : Flyout_AccountInfo;
-                }
                 RefreshRunningState();
                 if (IsPackMode)
                 {
@@ -91,9 +87,9 @@ public sealed partial class GameAccountSwitcher : UserControl
 
     private bool IsPackMode => CurrentPack?.Capabilities.Accounts == true;
 
-    public string EditToolTip => IsPackMode
-        ? Lang.Instance.AccountSwitcher_SaveAccount
-        : Lang.Instance.AccountSwitcher_AccountInfo;
+    private static string PackNoteScope(GamePack pack) => $"{pack.Id}|{pack.ServerCode}";
+
+    public string EditToolTip => Lang.Instance.AccountSwitcher_AccountInfo;
 
 
     public List<KrSdkAccount> AccountList { get; set => SetProperty(ref field, value); }
@@ -105,7 +101,7 @@ public sealed partial class GameAccountSwitcher : UserControl
         {
             if (SetProperty(ref field, value))
             {
-                ShowUnsavedHint = value is not null && string.IsNullOrWhiteSpace(value.Nickname);
+                ShowUnsavedHint = !IsPackMode && value is not null && string.IsNullOrWhiteSpace(value.Nickname);
             }
         }
     }
@@ -127,11 +123,9 @@ public sealed partial class GameAccountSwitcher : UserControl
         if (IsPackMode)
         {
 
-            Button_Edit.Flyout = null;
             _ = LoadPackAccountsAsync();
             return;
         }
-        Button_Edit.Flyout = Flyout_AccountInfo;
 
         _ = UpdateAccountsAsync();
     }
@@ -204,13 +198,13 @@ public sealed partial class GameAccountSwitcher : UserControl
         {
             JsonElement result = await GamePackService.RunProviderAsync(
                 pack, "accounts", new { server = pack.ServerCode }, 10);
+            string scope = PackNoteScope(pack);
             var accounts = new List<KrSdkAccount>();
             string currentId = "";
             if (result.ValueKind == JsonValueKind.Object
                 && result.TryGetProperty("accounts", out JsonElement list)
                 && list.ValueKind == JsonValueKind.Array)
             {
-                int index = 0;
                 foreach (JsonElement entry in list.EnumerateArray())
                 {
                     string id = JsonStr(entry, "id");
@@ -218,23 +212,17 @@ public sealed partial class GameAccountSwitcher : UserControl
                     {
                         continue;
                     }
-                    string name = JsonStr(entry, "name");
                     string uid = JsonStr(entry, "uid");
-                    string display = JsonStr(entry, "display");
-                    if (name.Length == 0 && uid.Length == 0)
-                    {
-                        name = display.Length > 0 ? display : $"#{++index}";
-                    }
                     bool current = entry.ValueKind == JsonValueKind.Object
                         && entry.TryGetProperty("current", out JsonElement flag)
                         && flag.ValueKind == JsonValueKind.True;
-                    accounts.Add(new KrSdkAccount
+                    var account = new KrSdkAccount
                     {
                         Cuid = id,
-                        Nickname = name,
-                        RoleId = uid,
-                        RoleName = name,
-                    });
+                        RoleId = uid.Length > 0 ? uid : null,
+                    };
+                    KrSdkAccountStore.ApplyPackNickname(scope, account);
+                    accounts.Add(account);
                     if (current)
                     {
                         currentId = id;
@@ -278,28 +266,9 @@ public sealed partial class GameAccountSwitcher : UserControl
         }
     }
 
-    private async void Button_Edit_Click(object sender, RoutedEventArgs e)
+    private void Button_Edit_Click(object sender, RoutedEventArgs e)
     {
-        if (!IsPackMode)
-        {
-            return;
-        }
-        GamePack? pack = CurrentPack;
-        if (pack is null)
-        {
-            return;
-        }
-        try
-        {
-            await GamePackService.RunProviderAsync(
-                pack, "account-save", new { server = pack.ServerCode }, 10);
-            await LoadPackAccountsAsync();
-        }
-        catch (Exception ex)
-        {
-            AppConfig.GetLogger("GamePack").LogWarning(ex, "Pack account save failed");
-            InAppToast.MainWindow?.Error(ex, Lang.Instance.AccountSwitcher_SaveAccount);
-        }
+
     }
 
     private static string JsonStr(JsonElement obj, string name)
@@ -321,7 +290,8 @@ public sealed partial class GameAccountSwitcher : UserControl
     private void ComboBox_GameAccount_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var selected = SelectAccount;
-        ShowUnsavedHint = selected is not null && string.IsNullOrWhiteSpace(selected.Nickname);
+
+        ShowUnsavedHint = !IsPackMode && selected is not null && string.IsNullOrWhiteSpace(selected.Nickname);
         UpdateCanSwitch();
     }
 
@@ -377,7 +347,21 @@ public sealed partial class GameAccountSwitcher : UserControl
             if (SelectAccount is not null)
             {
 
-                KrSdkAccountStore.SetNickname(CurrentGameBiz, SelectAccount.Cuid, string.IsNullOrWhiteSpace(SelectAccount.Nickname) ? null : SelectAccount.Nickname);
+                string? nickname = TextBox_Nickname is not null
+                    ? TextBox_Nickname.Text
+                    : SelectAccount.Nickname;
+                if (IsPackMode && CurrentPack is { } pack)
+                {
+
+                    KrSdkAccountStore.SetPackNickname(PackNoteScope(pack), SelectAccount.Cuid, nickname);
+                    SelectAccount.Nickname = string.IsNullOrWhiteSpace(nickname) ? null : nickname;
+                    ShowUnsavedHint = false;
+
+                    _ = LoadPackAccountsAsync();
+                    return;
+                }
+
+                KrSdkAccountStore.SetNickname(CurrentGameBiz, SelectAccount.Cuid, nickname);
                 ShowUnsavedHint = false;
                 UpdateAccounts();
             }
@@ -396,6 +380,16 @@ public sealed partial class GameAccountSwitcher : UserControl
         {
             if (SelectAccount is not null)
             {
+                if (IsPackMode && CurrentPack is { } pack)
+                {
+
+                    KrSdkAccountStore.RemovePackNickname(PackNoteScope(pack), SelectAccount.Cuid);
+                    SelectAccount.Nickname = null;
+                    ShowUnsavedHint = false;
+
+                    _ = LoadPackAccountsAsync();
+                    return;
+                }
 
                 KrSdkAccountStore.Remove(CurrentGameBiz, SelectAccount.Cuid);
                 SelectAccount.Nickname = null;

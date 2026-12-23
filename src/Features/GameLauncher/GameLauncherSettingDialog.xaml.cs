@@ -56,17 +56,19 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         try { _repairCts?.Cancel(); } catch { }
     }
 
-    public GameLauncherSettingDialog(GameBiz biz, Action? onLaunchTierChanged = null)
+    public GameLauncherSettingDialog(GameBiz biz, Action? onLaunchTierChanged = null, GameRegistry.GameEntry? entry = null)
     {
         CurrentGameBiz = biz;
+        _entry = entry;
         _onLaunchTierChanged = onLaunchTierChanged;
-        var entry = GameRegistry.GetEntry(biz);
+
+        GameRegistry.GameEntry resolved = CurrentEntry;
         CurrentGameBizIcon = new GameSettingIcon
         {
-            GameName = entry.Name,
-            GameIcon = new Uri(entry.GameIconPath),
-            ServerIcon = entry.ServerIconPath is null ? null : new Uri(entry.ServerIconPath),
-            ServerCode = entry.ServerCode,
+            GameName = resolved.Name,
+            GameIcon = new Uri(resolved.GameIconPath),
+            ServerIcon = resolved.ServerIconPath is null ? null : new Uri(resolved.ServerIconPath),
+            ServerCode = resolved.ServerCode,
         };
         this.InitializeComponent();
 
@@ -86,6 +88,16 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
     private readonly Action? _onLaunchTierChanged;
 
     public GameBiz CurrentGameBiz { get; private set; }
+
+    private readonly GameRegistry.GameEntry? _entry;
+
+    private GameRegistry.GameEntry CurrentEntry => _entry ?? GameRegistry.GetEntry(CurrentGameBiz);
+
+    private GamePack? Pack => _entry?.Pack;
+
+    private bool IsPack => Pack is not null;
+
+    public Visibility LaunchArgumentsVisibility => IsPack ? Visibility.Collapsed : Visibility.Visible;
 
     public GameSettingIcon CurrentGameBizIcon { get; private set; } = new();
 
@@ -131,7 +143,7 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
 
     public Visibility BannerScaleUpVisibility => EnableBannerAndPost ? Visibility.Visible : Visibility.Collapsed;
 
-    public Visibility PosterToggleVisibility => GameRegistry.GetEntry(CurrentGameBiz)?.Pack is null
+    public Visibility PosterToggleVisibility => CurrentEntry.Pack is null
         ? Visibility.Visible
         : Visibility.Collapsed;
 
@@ -162,11 +174,12 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         {
             if (SetProperty(ref _enableCustomBg, value))
             {
-                AppConfig.SetConfig(GameRegistry.GetEnableCustomBgConfigKey(CurrentGameBiz), value ? "1" : "0");
+                AppConfig.SetConfig(GameRegistry.GetEnableCustomBgConfigKey(CurrentEntry), value ? "1" : "0");
 
                 BackgroundGallery.SetSelectedId(
                     CurrentGameBiz,
-                    value && CustomBg is { Length: > 0 } ? Path.GetFileName(CustomBg) : null);
+                    value && CustomBg is { Length: > 0 } ? Path.GetFileName(CustomBg) : null,
+                    entry: CurrentEntry);
                 CustomBackgroundChanged?.Invoke(this, CustomBg ?? "");
 
                 RefreshCustomBgPreview();
@@ -432,6 +445,11 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
     {
 
         Button_RepairGame.IsEnabled = true;
+
+        if (IsPack)
+        {
+            return;
+        }
         try
         {
             string? dir = GameUpdateService.GetGameDir(CurrentGameBiz);
@@ -525,17 +543,28 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
 
     private void InitializeFromConfig()
     {
-        string configKey = GameRegistry.GetExePathConfigKey(CurrentGameBiz);
-        string? exePath = GameRegistry.GetConfiguredExePath(CurrentGameBiz);
-
-        InstallPath = exePath ?? GameUpdateService.GetPersistedInstallDir(CurrentGameBiz);
-
-        if (exePath is null && AppConfig.GetConfig(configKey) is not null)
+        string? exePath;
+        if (IsPack)
         {
-            AppConfig.SetConfig(configKey, null);
+
+            exePath = GameRegistry.GetConfiguredExePath(CurrentEntry);
+
+            InstallPath = exePath;
+        }
+        else
+        {
+            string configKey = GameRegistry.GetExePathConfigKey(CurrentGameBiz);
+            exePath = GameRegistry.GetConfiguredExePath(CurrentGameBiz);
+
+            InstallPath = exePath ?? GameUpdateService.GetPersistedInstallDir(CurrentGameBiz);
+
+            if (exePath is null && AppConfig.GetConfig(configKey) is not null)
+            {
+                AppConfig.SetConfig(configKey, null);
+            }
         }
 
-        UninstallAndRepairEnabled = exePath is not null;
+        UninstallAndRepairEnabled = exePath is not null && !IsPack;
         _enableBannerAndPost = GameNoticeSettings.ShowBannerAndPost;
         OnPropertyChanged(nameof(EnableBannerAndPost));
         _showVersionPoster = GameRegistry.IsDynBgSloganShown(CurrentGameBiz);
@@ -543,8 +572,8 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         _bannerScaleUpMode = GameNoticeSettings.ScaleUpOnHover ? 0 : 1;
         OnPropertyChanged(nameof(BannerScaleUpMode));
 
-        CustomBg = AppConfig.GetConfig(GameRegistry.GetCustomBgConfigKey(CurrentGameBiz));
-        _enableCustomBg = AppConfig.GetConfig(GameRegistry.GetEnableCustomBgConfigKey(CurrentGameBiz)) switch
+        CustomBg = AppConfig.GetConfig(GameRegistry.GetCustomBgConfigKey(CurrentEntry));
+        _enableCustomBg = AppConfig.GetConfig(GameRegistry.GetEnableCustomBgConfigKey(CurrentEntry)) switch
         {
             "0" => false,
             "1" => true,
@@ -564,10 +593,14 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         OnPropertyChanged(nameof(BgQualityIndex));
         _pauseOnGameRun = AppConfig.GetConfig(DynamicBackgroundStore.PauseOnGameConfigKey) != "0";
         OnPropertyChanged(nameof(PauseOnGameRun));
-        StartGameArgument = AppConfig.GetConfig(GameRegistry.GetStartGameArgumentConfigKey(CurrentGameBiz));
-        _enableThirdPartyTool = AppConfig.GetConfig(GameRegistry.GetEnableThirdPartyToolConfigKey(CurrentGameBiz)) == "1";
-        OnPropertyChanged(nameof(EnableThirdPartyTool));
-        ThirdPartyToolPath = AppConfig.GetConfig(GameRegistry.GetThirdPartyToolPathConfigKey(CurrentGameBiz));
+
+        if (!IsPack)
+        {
+            StartGameArgument = AppConfig.GetConfig(GameRegistry.GetStartGameArgumentConfigKey(CurrentGameBiz));
+            _enableThirdPartyTool = AppConfig.GetConfig(GameRegistry.GetEnableThirdPartyToolConfigKey(CurrentGameBiz)) == "1";
+            OnPropertyChanged(nameof(EnableThirdPartyTool));
+            ThirdPartyToolPath = AppConfig.GetConfig(GameRegistry.GetThirdPartyToolPathConfigKey(CurrentGameBiz));
+        }
         if (exePath is not null)
         {
             _ = UpdateGameSizeAsync(exePath);
@@ -718,23 +751,32 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
             return;
         }
 
-        if (!GameRegistry.IsExePathMatchBiz(CurrentGameBiz, path))
+        if (!IsPack && !GameRegistry.IsExePathMatchBiz(CurrentGameBiz, path))
         {
             LocateError = Lang.Instance.GameLauncherSettingDialog_WrongServerExe;
             return;
         }
 
         string exeName = Path.GetFileName(path);
-        if (!GameRegistry.GetEntry(CurrentGameBiz).ExeNames.Contains(exeName, StringComparer.OrdinalIgnoreCase))
+        GameRegistry.GameEntry entry = CurrentEntry;
+        if (!entry.ExeNames.Contains(exeName, StringComparer.OrdinalIgnoreCase))
         {
-            LocateError = string.Format(Lang.Instance.GameLauncherSettingDialog_ExpectExe, string.Join(" / ", GameRegistry.GetEntry(CurrentGameBiz).ExeNames));
+            LocateError = string.Format(Lang.Instance.GameLauncherSettingDialog_ExpectExe, string.Join(" / ", entry.ExeNames));
             return;
         }
         LocateError = null;
-        AppConfig.SetConfig(GameRegistry.GetExePathConfigKey(CurrentGameBiz), path);
-        Arietta.Helpers.GameAutoSearch.WriteOfficialLedger(CurrentGameBiz, Path.GetDirectoryName(path));
+        if (Pack is { } pack)
+        {
+
+            Features.GamePacks.GamePackService.SetExePath(pack, path);
+        }
+        else
+        {
+            AppConfig.SetConfig(GameRegistry.GetExePathConfigKey(CurrentGameBiz), path);
+            Arietta.Helpers.GameAutoSearch.WriteOfficialLedger(CurrentGameBiz, Path.GetDirectoryName(path));
+        }
         InstallPath = path;
-        UninstallAndRepairEnabled = true;
+        UninstallAndRepairEnabled = !IsPack;
         UpdateRepairEnabledForTier();
         _ = UpdateGameSizeAsync(path);
     }
@@ -873,8 +915,15 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
 
     private void ClearInstallPathUi()
     {
-        AppConfig.SetConfig(GameRegistry.GetExePathConfigKey(CurrentGameBiz), null);
-        Arietta.Helpers.GameAutoSearch.WriteOfficialLedger(CurrentGameBiz, null);
+        if (Pack is { } pack)
+        {
+            Features.GamePacks.GamePackService.SetExePath(pack, null);
+        }
+        else
+        {
+            AppConfig.SetConfig(GameRegistry.GetExePathConfigKey(CurrentGameBiz), null);
+            Arietta.Helpers.GameAutoSearch.WriteOfficialLedger(CurrentGameBiz, null);
+        }
         InstallPath = null;
         UninstallAndRepairEnabled = false;
         GameSize = null;
@@ -1187,7 +1236,7 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
                 return;
             }
 
-            string target = Path.Combine(AppConfig.BackgroundFolder, $"custom_bg_{CurrentGameBiz}{Path.GetExtension(file.Name).ToLowerInvariant()}");
+            string target = Path.Combine(CustomBgFolder, CustomBgPrefix + Path.GetExtension(file.Name).ToLowerInvariant());
             BackgroundAccentService.Invalidate(target);
             await ApplyCustomBackgroundAsync(file.Path, Path.GetExtension(file.Name).ToLowerInvariant());
             ChangeBgError = null;
@@ -1199,17 +1248,23 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         }
     }
 
+    private string CustomBgFolder => Pack is not null
+        ? BackgroundGallery.GetFolder(CurrentGameBiz, CurrentEntry)
+        : AppConfig.BackgroundFolder;
+
+    private string CustomBgPrefix => Pack is not null ? "custom_bg" : $"custom_bg_{CurrentGameBiz}";
+
     private async Task<string> ApplyCustomBackgroundAsync(string source, string ext)
     {
         string target = await CopyBackgroundAsync(source, ext);
-        AppConfig.SetConfig(GameRegistry.GetCustomBgConfigKey(CurrentGameBiz), target);
+        AppConfig.SetConfig(GameRegistry.GetCustomBgConfigKey(CurrentEntry), target);
         CustomBg = target;
 
         RefreshCustomBgPreview();
         if (EnableCustomBg)
         {
 
-            BackgroundGallery.SetSelectedId(CurrentGameBiz, Path.GetFileName(target));
+            BackgroundGallery.SetSelectedId(CurrentGameBiz, Path.GetFileName(target), entry: CurrentEntry);
             CustomBackgroundChanged?.Invoke(this, target);
         }
         return target;
@@ -1217,12 +1272,13 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
 
     private async Task<string> CopyBackgroundAsync(string source, string ext)
     {
-        string prefix = $"custom_bg_{CurrentGameBiz}";
+        string folder = CustomBgFolder;
+        string prefix = CustomBgPrefix;
         return await Task.Run(() =>
         {
-            string target = Path.Combine(AppConfig.BackgroundFolder, prefix + ext);
-            Directory.CreateDirectory(AppConfig.BackgroundFolder);
-            foreach (var old in Directory.GetFiles(AppConfig.BackgroundFolder, "custom_bg*"))
+            string target = Path.Combine(folder, prefix + ext);
+            Directory.CreateDirectory(folder);
+            foreach (var old in Directory.GetFiles(folder, "custom_bg*"))
             {
 
                 string name = Path.GetFileNameWithoutExtension(old);
@@ -1252,7 +1308,7 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
             }
         }
         catch { }
-        AppConfig.SetConfig(GameRegistry.GetCustomBgConfigKey(CurrentGameBiz), null);
+        AppConfig.SetConfig(GameRegistry.GetCustomBgConfigKey(CurrentEntry), null);
         CustomBg = null;
         if (EnableCustomBg)
         {
@@ -1261,7 +1317,7 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         }
         else
         {
-            BackgroundGallery.SetSelectedId(CurrentGameBiz, null);
+            BackgroundGallery.SetSelectedId(CurrentGameBiz, null, entry: CurrentEntry);
             CustomBackgroundChanged?.Invoke(this, "");
         }
     }

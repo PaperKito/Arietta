@@ -38,21 +38,27 @@
                     <Grid Name="Grid_Avatar"
                           Width="56"
                           Height="56"
-                          Margin="8,0,0,0"
+                          Margin="4,0,0,0"
                           Background="Transparent"
                           Tapped="Grid_Avatar_Tapped">
                         <Border Name="Border_Avatar"
-                                Margin="6"
+                                Margin="2"
                                 Background="Transparent"
                                 CornerRadius="100">
                             <Grid>
+
                                 <Image x:Name="Image_Avatar"
                                        Stretch="UniformToFill"
-                                       Visibility="Collapsed" />
+                                       Visibility="Collapsed"
+                                       RenderTransformOrigin="0.5,0.5">
+                                    <Image.RenderTransform>
+                                        <ScaleTransform ScaleX="1.25" ScaleY="1.25" />
+                                    </Image.RenderTransform>
+                                </Image>
                                 <TextBlock Name="TextBlock_AvatarChar"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"
-                                           FontSize="18"
+                                           FontSize="20"
                                            FontWeight="Bold"
                                            Foreground="White" />
                             </Grid>
@@ -150,13 +156,19 @@
                                                     </Grid.ColumnDefinitions>
 
                                                     <Border Grid.Column="0"
-                                                            Width="40"
-                                                            Height="40"
+                                                            Width="48"
+                                                            Height="48"
                                                             Margin="0,0,8,0"
                                                             VerticalAlignment="Center"
                                                             Background="Transparent"
                                                             CornerRadius="100">
-                                                        <Image Source="{Binding AvatarSource}" Stretch="UniformToFill" />
+                                                        <Image Source="{Binding AvatarSource}"
+                                                               Stretch="UniformToFill"
+                                                               RenderTransformOrigin="0.5,0.5">
+                                                            <Image.RenderTransform>
+                                                                <ScaleTransform ScaleX="1.2" ScaleY="1.2" />
+                                                            </Image.RenderTransform>
+                                                        </Image>
                                                     </Border>
                                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                                                         <TextBlock Text="{Binding RoleName}" TextTrimming="CharacterEllipsis" />

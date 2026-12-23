@@ -104,6 +104,7 @@ public class InAppToast : Behavior<StackPanel>
                     bar.Severity = severity;
                     bar.Title = title;
                     bar.Message = message;
+                    ApplySeverityBackground(bar, severity);
                     bar.IsOpen = true;
                     AnimateIn(bar);
                 }
@@ -116,6 +117,7 @@ public class InAppToast : Behavior<StackPanel>
                         Message = message,
                         IsOpen = true,
                     };
+                    ApplySeverityBackground(bar, severity);
                     _singleBar = bar;
                     Show(bar);
                 }
@@ -131,6 +133,13 @@ public class InAppToast : Behavior<StackPanel>
             }
             catch { }
         });
+    }
+
+    private static void ApplySeverityBackground(InfoBar infoBar, InfoBarSeverity severity)
+    {
+        infoBar.Background = severity == InfoBarSeverity.Informational
+            ? Application.Current.Resources["CustomAcrylicBrush"] as Brush
+            : null;
     }
 
 
@@ -274,6 +283,30 @@ public class InAppToast : Behavior<StackPanel>
         else
         {
             AddInfoBar(InfoBarSeverity.Error, $"{ex.GetType().Name} - {message}", ex.Message, duration);
+        }
+    }
+
+    public void InformationSingle(string? title, string? message = null, int duration = 3000)
+        => ShowSingle(InfoBarSeverity.Informational, title, message, duration);
+
+    public void SuccessSingle(string? title, string? message = null, int duration = 3000)
+        => ShowSingle(InfoBarSeverity.Success, title, message, duration);
+
+    public void WarningSingle(string? title, string? message = null, int duration = 5000)
+        => ShowSingle(InfoBarSeverity.Warning, title, message, duration);
+
+    public void ErrorSingle(string? title, string? message = null, int duration = 5000)
+        => ShowSingle(InfoBarSeverity.Error, title, message, duration);
+
+    public void ErrorSingle(Exception ex, string? message = null, int duration = 5000)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            ShowSingle(InfoBarSeverity.Error, ex.GetType().Name, ex.Message, duration);
+        }
+        else
+        {
+            ShowSingle(InfoBarSeverity.Error, $"{ex.GetType().Name} - {message}", ex.Message, duration);
         }
     }
 

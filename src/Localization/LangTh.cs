@@ -46,6 +46,7 @@ internal static class LangTh
         ["GamePackPage_CapUpdate"] = "อัปเดต",
         ["GamePackPage_AuthorVerified"] = "ตรวจสอบแล้ว",
         ["GamePackPage_AuthorUnsigned"] = "ไม่ได้ลงนาม (แก้ไขในเครื่อง)",
+        ["GamePackPage_Details"] = "หน้าโปรเจกต์",
         ["GamePackPage_SettingsEmpty"] = "แพ็กเกมนี้ไม่มีตารางการตั้งค่า",
         ["GamePackPage_GameRunning"] = "เกมกำลังทำงาน กรุณาปิดเกมก่อนใช้การตั้งค่า",
         ["GamepadPage_Title"] = "การแมปจอย",

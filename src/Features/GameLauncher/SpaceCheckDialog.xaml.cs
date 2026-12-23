@@ -8,6 +8,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
+using WinRT.Interop;
 
 namespace Arietta.Features.GameLauncher;
 
@@ -36,7 +37,11 @@ public sealed partial class SpaceCheckDialog : ContentDialog
 
     private readonly long _checkBytes;
     private readonly long _requiredBytes;
+    private long _currentRequiredBytes;
+    private long _currentCheckBytes;
     private readonly string _gameDir = "";
+    private readonly GameBiz? _biz;
+    private readonly GameUpdateService.GameUpdateState? _state;
 
     public bool SpaceSatisfied { get; private set; }
 
@@ -46,23 +51,33 @@ public sealed partial class SpaceCheckDialog : ContentDialog
         Render(LoadConfig());
     }
 
-    public SpaceCheckDialog(long downloadBytes, long requiredBytes, string gameDir, long checkBytes = 0)
+    public SpaceCheckDialog(long downloadBytes, long requiredBytes, string gameDir, long checkBytes = 0,
+        GameBiz? biz = null, GameUpdateService.GameUpdateState? state = null)
     {
         _realMode = true;
         _downloadBytes = downloadBytes;
         _requiredBytes = requiredBytes;
         _checkBytes = checkBytes > 0 ? checkBytes : requiredBytes;
+        _currentRequiredBytes = _requiredBytes;
+        _currentCheckBytes = _checkBytes;
         _gameDir = gameDir;
+        _biz = biz;
+        _state = state;
         InitializeComponent();
         RenderBytes(downloadBytes, requiredBytes, ReadAvailableBytes());
+
+        if (_realMode && _biz is not null && _state?.PlanInfo is not null)
+        {
+            Button_MoveStaging.Visibility = Visibility.Visible;
+        }
     }
 
     internal const long SafetyReserveBytes = 1L * 1024 * 1024 * 1024;
 
     public static Task<bool> EnsureSpaceAsync(GameBiz biz, GameUpdateService.GameUpdateState state, XamlRoot xamlRoot)
-        => EnsureSpaceAsync(GameUpdateService.GetGameDir(biz), state, xamlRoot);
+        => EnsureSpaceAsync(GameUpdateService.GetGameDir(biz), state, xamlRoot, biz);
 
-    public static async Task<bool> EnsureSpaceAsync(string? gameDir, GameUpdateService.GameUpdateState state, XamlRoot xamlRoot)
+    public static async Task<bool> EnsureSpaceAsync(string? gameDir, GameUpdateService.GameUpdateState state, XamlRoot xamlRoot, GameBiz? biz = null)
     {
         if (gameDir is null)
         {
@@ -72,7 +87,9 @@ public sealed partial class SpaceCheckDialog : ContentDialog
         long download = state.TotalBytes;
         long peak = state.RequiredDiskSpace > 0 ? state.RequiredDiskSpace : download;
 
-        long staged = Math.Min(peak, StagedBytesOnDisk(gameDir));
+        long staged = biz is not null && GameUpdateService.GetStagingRoot(biz.Value) is not null
+            ? 0
+            : Math.Min(peak, StagedBytesOnDisk(gameDir));
         long displayDownload = Math.Max(0, download - staged);
         long displayRequired = Math.Max(0, peak - staged);
 
@@ -83,7 +100,7 @@ public sealed partial class SpaceCheckDialog : ContentDialog
 
             return true;
         }
-        var dialog = new SpaceCheckDialog(displayDownload, displayRequired, gameDir, check)
+        var dialog = new SpaceCheckDialog(displayDownload, displayRequired, gameDir, check, biz, state)
         {
             XamlRoot = xamlRoot,
         };
@@ -196,18 +213,94 @@ public sealed partial class SpaceCheckDialog : ContentDialog
             : string.Format(Lang.Instance.SpaceCheck_Short, GameUpdateSession.FormatSize(shortBytes));
     }
 
-    private void Retry_Click(object sender, RoutedEventArgs e)
+    public static async Task<string?> PickAndMoveStagingAsync(
+        GameBiz biz, GameUpdateService.GameUpdateState state)
     {
-        if (_realMode)
+        if (state.TargetVersion is null || state.PlanInfo is null)
         {
+            return null;
+        }
+        var window = (App.Current as App)?.MainWindow;
+        if (window is null)
+        {
+            return null;
+        }
+        var picker = new Windows.Storage.Pickers.FolderPicker();
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(window));
+        picker.FileTypeFilter.Add("*");
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder is null)
+        {
+            return null;
+        }
+        var plan = (state.SelectedScope == "lite" ? state.LitePlanInfo : null) ?? state.PlanInfo;
+        if (plan is null)
+        {
+            return null;
+        }
+
+        long need = GameUpdateService.EstimateStagingDriveBytes(plan);
+        var targetDrive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder.Path))!);
+        if (!targetDrive.IsReady || targetDrive.AvailableFreeSpace < need)
+        {
+            throw new InvalidOperationException(string.Format(
+                Lang.Instance.SpaceCheck_StagingDriveShort, GameUpdateSession.FormatSize(need)));
+        }
+        await GameUpdateService.MoveStagingAsync(biz, state.TargetVersion, plan, folder.Path);
+        return folder.Path;
+    }
+
+    private async void Button_MoveStaging_Click(object sender, RoutedEventArgs e)
+    {
+        if (_biz is null || _state is null)
+        {
+            return;
+        }
+        try
+        {
+            Text_Error.Text = Lang.Instance.SpaceCheck_MovingStaging;
+            Button_MoveStaging.IsEnabled = false;
+            string? target = await PickAndMoveStagingAsync(_biz.Value, _state);
+            if (target is null)
+            {
+                RenderBytes(_downloadBytes, _currentRequiredBytes, ReadAvailableBytes());
+                return;
+            }
+
+            long newRequired = Math.Max(0, GameUpdateService.ComputeGameDiskRequired(_biz.Value, _state));
+            _currentRequiredBytes = newRequired;
+            _currentCheckBytes = newRequired + SafetyReserveBytes;
             long? available = ReadAvailableBytes();
-            if (available >= _checkBytes)
+            if (available >= _currentCheckBytes)
             {
                 SpaceSatisfied = true;
                 Hide();
                 return;
             }
-            RenderBytes(_downloadBytes, _requiredBytes, available);
+            RenderBytes(_downloadBytes, newRequired, available);
+        }
+        catch (Exception ex)
+        {
+            Text_Error.Text = $"{Lang.Instance.Common_Error}：{ex.Message}";
+        }
+        finally
+        {
+            Button_MoveStaging.IsEnabled = true;
+        }
+    }
+
+    private void Retry_Click(object sender, RoutedEventArgs e)
+    {
+        if (_realMode)
+        {
+            long? available = ReadAvailableBytes();
+            if (available >= _currentCheckBytes)
+            {
+                SpaceSatisfied = true;
+                Hide();
+                return;
+            }
+            RenderBytes(_downloadBytes, _currentRequiredBytes, available);
             return;
         }
         var cfg = LoadConfig();

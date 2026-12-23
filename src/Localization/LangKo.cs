@@ -46,6 +46,7 @@ internal static class LangKo
         ["GamePackPage_CapUpdate"] = "업데이트",
         ["GamePackPage_AuthorVerified"] = "인증됨",
         ["GamePackPage_AuthorUnsigned"] = "서명 없음 (로컬에서 수정됨)",
+        ["GamePackPage_Details"] = "프로젝트 페이지",
         ["GamePackPage_SettingsEmpty"] = "이 게임 팩은 설정표를 제공하지 않습니다.",
         ["GamePackPage_GameRunning"] = "게임이 실행 중입니다. 설정을 적용하기 전에 게임을 종료하세요",
         ["GamepadPage_Title"] = "컨트롤러 매핑",

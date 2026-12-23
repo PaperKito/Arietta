@@ -506,4 +506,26 @@ public static class GameRegistry
 
         return IsCustomBgEnabled(biz) ? path : null;
     }
+
+    public static string GetCustomBgConfigKey(GameEntry entry)
+        => entry.Pack is { } pack ? $"CustomBackground_{pack.Id}" : GetCustomBgConfigKey(entry.Biz);
+
+    public static string GetEnableCustomBgConfigKey(GameEntry entry)
+        => entry.Pack is { } pack ? $"EnableCustomBg_{pack.Id}" : GetEnableCustomBgConfigKey(entry.Biz);
+
+    public static string GetSelectedBgConfigKey(GameEntry entry)
+        => entry.Pack is { } pack ? $"SelectedBackground_{pack.Id}" : GetSelectedBgConfigKey(entry.Biz);
+
+    public static bool IsCustomBgEnabled(GameEntry entry)
+        => AppConfig.GetConfig(GetEnableCustomBgConfigKey(entry)) != "0";
+
+    public static string? GetCustomBgPath(GameEntry entry)
+    {
+        string? path = AppConfig.GetConfig(GetCustomBgConfigKey(entry));
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            return null;
+        }
+        return IsCustomBgEnabled(entry) ? path : null;
+    }
 }

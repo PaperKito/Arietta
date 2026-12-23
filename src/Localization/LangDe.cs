@@ -46,6 +46,7 @@ internal static class LangDe
         ["GamePackPage_CapUpdate"] = "Aktualisieren",
         ["GamePackPage_AuthorVerified"] = "Verifiziert",
         ["GamePackPage_AuthorUnsigned"] = "Nicht signiert (lokal geändert)",
+        ["GamePackPage_Details"] = "Projektseite",
         ["GamePackPage_SettingsEmpty"] = "Dieses Spielpaket enthält keine Einstellungstabelle.",
         ["GamePackPage_GameRunning"] = "Das Spiel läuft. Bitte schließe es, bevor du Einstellungen übernimmst",
         ["GamepadPage_Title"] = "Controller-Zuordnung",

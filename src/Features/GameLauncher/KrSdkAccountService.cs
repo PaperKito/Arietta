@@ -842,6 +842,37 @@ public static class KrSdkAccountStore
 
     private static string MakeKey(GameBiz biz, string cuid) => $"{(int)biz}|{cuid}";
 
+    private static string MakePackKey(string scope, string id) => $"P|{scope}|{id}";
+
+    public static string? GetPackNickname(string scope, string id)
+    {
+        EnsureLoaded();
+        return _infos.GetValueOrDefault(MakePackKey(scope, id))?.Nickname;
+    }
+
+    public static void ApplyPackNickname(string scope, KrSdkAccount account)
+    {
+        account.Nickname = GetPackNickname(scope, account.Cuid);
+    }
+
+    public static void SetPackNickname(string scope, string id, string? nickname)
+    {
+        EnsureLoaded();
+        string key = MakePackKey(scope, id);
+        var info = _infos.TryGetValue(key, out var existing) ? existing : _infos[key] = new KrSdkAccountInfo();
+        info.Nickname = string.IsNullOrWhiteSpace(nickname) ? null : nickname;
+        Save();
+    }
+
+    public static void RemovePackNickname(string scope, string id)
+    {
+        EnsureLoaded();
+        if (_infos.Remove(MakePackKey(scope, id)))
+        {
+            Save();
+        }
+    }
+
     public static KrSdkAccountInfo? Get(GameBiz biz, string cuid)
     {
         EnsureLoaded();

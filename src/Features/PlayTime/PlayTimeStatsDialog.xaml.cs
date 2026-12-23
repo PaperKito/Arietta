@@ -214,7 +214,9 @@ public sealed partial class PlayTimeStatsDialog : ContentDialog
                 ? $"{longestContinuousStart:yyyy/MM/dd} - {longestContinuousEnd:yyyy/MM/dd}"
                 : "";
 
-            var maxDay = timePerDay.MaxBy(kv => kv.Value);
+            var maxDay = timePerDay.Count > 0
+                ? timePerDay.MaxBy(kv => kv.Value)
+                : default(KeyValuePair<DateOnly, long>);
             long maxDayMs = maxDay.Value;
 
             string maxDayPlayTimeText = maxDayMs > 0 ? TimeSpanToString(TimeSpan.FromMilliseconds(maxDayMs)) : "-";

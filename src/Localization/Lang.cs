@@ -463,6 +463,11 @@ public sealed class Lang : INotifyPropertyChanged
     public string SpaceCheck_Enough => T();
     public string SpaceCheck_Short => T();
     public string SpaceCheck_SimEnough => T();
+    public string SpaceCheck_MoveStaging => T();
+    public string SpaceCheck_StagingDriveShort => T();
+    public string SpaceCheck_MovingStaging => T();
+    public string SpaceCheck_MoveStagingDone => T();
+    public string GameUpdate_StagingLocation => T();
     public string GameUpdate_ErrPatchTool => T();
     public string GameUpdate_ErrTierVersionMismatch => T();
     public string GameUpdate_TierSwitchDone => T();
@@ -564,6 +569,8 @@ public sealed class Lang : INotifyPropertyChanged
     public string GamePackPage_UpdateButton => T();
     public string GamePackPage_Updating => T();
     public string GamePackPage_UpdateFailed => T();
+    public string GamePackPage_UpdateAvailable => T();
+    public string GamePackPage_NotesUnavailable => T();
     public string GamePackPage_IndexUrl => T();
     public string GamePackPage_InstallButton => T();
     public string GamePackPage_DownloadButton => T();

@@ -46,6 +46,7 @@ internal static class LangHant
         ["GamePackPage_CapUpdate"] = "更新",
         ["GamePackPage_AuthorVerified"] = "已驗證",
         ["GamePackPage_AuthorUnsigned"] = "未簽名（本機修改）",
+        ["GamePackPage_Details"] = "專案主頁",
         ["GamePackPage_SettingsEmpty"] = "這個遊戲包沒有提供設定表。",
         ["GamePackPage_GameRunning"] = "遊戲正在執行，請先退出遊戲再套用設定",
         ["GamepadPage_Title"] = "手把映射",

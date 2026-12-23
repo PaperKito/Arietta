@@ -14,7 +14,7 @@ namespace Arietta.Features.GameLauncher.GameUpdate;
 public sealed class GameUpdateVerifiedLedger
 {
 
-    private const string FileName = ".arietta-verified.json";
+    internal const string FileName = ".arietta-verified.json";
 
     private const long FlushIntervalMs = 3000;
 
