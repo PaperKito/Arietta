@@ -129,7 +129,7 @@ public sealed partial class GeneralSetting : PageBase
 
         GachaLanguageSettings.SetSelected(code);
 
-        PackGachaPage.ResetAllPackGachaLanguages();
+        AppConfig.RemoveConfigsByPrefix("PackGachaLang_");
         GameNoticeService.InvalidateCache();
 
         GameLauncherSettingDialog.RaiseAnnouncementSettingChanged();

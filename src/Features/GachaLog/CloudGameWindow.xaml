@@ -25,11 +25,11 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <FontIcon Grid.Column="0"
-                      VerticalAlignment="Center"
-                      FontSize="16"
-                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                      Glyph="&#xE753;" />
+            <Image Grid.Column="0"
+                   Width="20"
+                   Height="20"
+                   VerticalAlignment="Center"
+                   Source="ms-appx:///Assets/Image/Game/gameicon_cloudgame.png" />
 
             <StackPanel Grid.Column="1"
                         VerticalAlignment="Center"
@@ -42,14 +42,19 @@
                            FontSize="12"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            MaxLines="1"
-                           Text="{x:Bind lang:Lang.Instance.CloudGame_StatusDefault, Mode=OneWay}"
-                           TextTrimming="CharacterEllipsis" />
+                           TextTrimming="CharacterEllipsis">
+                    <Run x:Name="StatusPrefix" />
+                    <Run x:Name="StatusUid"
+                         FontWeight="SemiBold"
+                         Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    <Run x:Name="StatusSuffix" />
+                </TextBlock>
             </StackPanel>
 
             <Button x:Name="Button_Grab"
                     Grid.Column="2"
-                    MinWidth="140"
-                    Padding="16,8"
+                    MinWidth="132"
+                    Padding="12,6"
                     VerticalAlignment="Center"
                     Click="Grab_Click"
                     Style="{ThemeResource AccentButtonStyle}">

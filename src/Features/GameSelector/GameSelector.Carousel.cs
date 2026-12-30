@@ -36,6 +36,8 @@ public sealed partial class GameSelector
 
     private bool _isGameBizDisplayPressed;
 
+    private FlyoutBase? _carActiveFlyout;
+
     private double _cardsScale = 1.0;
 
     private Grid? _carFocusCard;
@@ -47,6 +49,7 @@ public sealed partial class GameSelector
     {
         _carIndex = -1;
         _isGameBizDisplayPressed = false;
+        CarHideServerFlyout();
         CarStopFocusBorder();
         CarSelect(CarDisplayIndexOfCurrent());
         CarPlayEntry();
@@ -478,6 +481,12 @@ public sealed partial class GameSelector
         catch { }
     }
 
+    private void CarHideServerFlyout()
+    {
+        _carActiveFlyout?.Hide();
+        _carActiveFlyout = null;
+    }
+
     private void Grid_GameBizDisplay_Tapped(object sender, TappedRoutedEventArgs e)
     {
         if (sender is not FrameworkElement ele)
@@ -488,7 +497,6 @@ public sealed partial class GameSelector
 
         CarStopFocusBorder();
         FlyoutBase? tappedFlyout = FlyoutBase.GetAttachedFlyout(ele);
-        _isGameBizDisplayPressed = !_isGameBizDisplayPressed;
 
         if (ele.DataContext is GameBizDisplay display && GameBizDisplays is { } displays)
         {
@@ -497,10 +505,20 @@ public sealed partial class GameSelector
             {
                 CarSelect(index);
             }
+
+            if (display.Servers.Count == 0)
+            {
+                _isGameBizDisplayPressed = false;
+                CarHideServerFlyout();
+                return;
+            }
         }
+
+        _isGameBizDisplayPressed = !_isGameBizDisplayPressed;
 
         if (_isGameBizDisplayPressed)
         {
+            _carActiveFlyout = tappedFlyout;
             tappedFlyout?.ShowAt(ele, new FlyoutShowOptions
             {
                 Placement = FlyoutPlacementMode.Bottom,
@@ -509,7 +527,7 @@ public sealed partial class GameSelector
         }
         else
         {
-            tappedFlyout?.Hide();
+            CarHideServerFlyout();
         }
     }
 
@@ -520,6 +538,12 @@ public sealed partial class GameSelector
             return;
         }
 
+        bool hasServers = ele.DataContext is GameBizDisplay { Servers.Count: > 0 };
+        if (_isGameBizDisplayPressed && !hasServers)
+        {
+            CarHideServerFlyout();
+        }
+
         if (ele.DataContext is GameBizDisplay display && GameBizDisplays is { } displays)
         {
             int index = displays.IndexOf(display);
@@ -529,9 +553,11 @@ public sealed partial class GameSelector
             }
         }
 
-        if (_isGameBizDisplayPressed)
+        if (_isGameBizDisplayPressed && hasServers)
         {
-            FlyoutBase.GetAttachedFlyout(ele)?.ShowAt(ele, new FlyoutShowOptions
+            FlyoutBase? flyout = FlyoutBase.GetAttachedFlyout(ele);
+            _carActiveFlyout = flyout;
+            flyout?.ShowAt(ele, new FlyoutShowOptions
             {
                 Placement = FlyoutPlacementMode.Bottom,
                 ShowMode = FlyoutShowMode.Transient,
@@ -550,6 +576,7 @@ public sealed partial class GameSelector
         {
             _cardsOpen = false;
             _isGameBizDisplayPressed = false;
+            CarHideServerFlyout();
             CarStopFocusBorder();
             PanoStage.Visibility = Visibility.Collapsed;
             CardsStage.Visibility = Visibility.Collapsed;
@@ -559,6 +586,7 @@ public sealed partial class GameSelector
         else
         {
             _isGameBizDisplayPressed = false;
+            CarHideServerFlyout();
             CarStopFocusBorder();
             CarouselStage.Visibility = Visibility.Collapsed;
             CardsStage.Visibility = Visibility.Collapsed;

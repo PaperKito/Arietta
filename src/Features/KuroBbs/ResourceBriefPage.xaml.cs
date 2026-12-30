@@ -259,6 +259,9 @@ public sealed partial class ResourceBriefPage : PageBase
         RenderWeekRows(weeks);
     }
 
+    private static int WeekOwnerMonth((DateTime Start, DateTime End) span)
+        => span.Start.Year * 100 + span.Start.Month;
+
     private async Task<List<(string Label, KuroBriefingRecord? Record)>> GetMonthWeeksAsync(int monthIndex)
     {
         var account = KuroBbsAccountStore.Load();
@@ -332,19 +335,6 @@ public sealed partial class ResourceBriefPage : PageBase
         {
             return null;
         }
-    }
-
-    private static int WeekOwnerMonth((DateTime Start, DateTime End) span)
-    {
-        if (span.Start.Year == span.End.Year && span.Start.Month == span.End.Month)
-        {
-            return span.Start.Year * 100 + span.Start.Month;
-        }
-        int startDays = DateTime.DaysInMonth(span.Start.Year, span.Start.Month) - span.Start.Day + 1;
-        int endDays = span.End.Day;
-        return startDays > endDays
-            ? span.Start.Year * 100 + span.Start.Month
-            : span.End.Year * 100 + span.End.Month;
     }
 
     private void RenderWeekRows(List<(string Label, KuroBriefingRecord? Record)> rows)

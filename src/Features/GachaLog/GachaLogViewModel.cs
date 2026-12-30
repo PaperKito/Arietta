@@ -126,6 +126,12 @@ public partial class GachaLogViewModel : ObservableObject
 
         await RunBusyAsync(async () =>
         {
+            if (mode is "cloudgame")
+            {
+
+                CloudGameFetchRequested?.Invoke();
+                return;
+            }
             GachaParams? parameters;
             if (mode is "cache")
             {
@@ -335,19 +341,16 @@ public partial class GachaLogViewModel : ObservableObject
         }
     }
 
-
-    [RelayCommand]
-    private void DeletePlayer()
+    public void DeletePlayers(IReadOnlyCollection<string> playerIds)
     {
-        if (SelectedPlayer is not { } playerId)
+        foreach (string playerId in playerIds)
         {
-            return;
-        }
-        GachaStore.DeletePlayer(playerId);
-        int index = Players.IndexOf(playerId);
-        if (index >= 0)
-        {
-            Players.RemoveAt(index);
+            GachaStore.DeletePlayer(playerId);
+            int index = Players.IndexOf(playerId);
+            if (index >= 0)
+            {
+                Players.RemoveAt(index);
+            }
         }
         SelectedPlayer = Players.Count > 0 ? Players[^1] : null;
         if (SelectedPlayer is null)
@@ -527,18 +530,6 @@ public partial class PoolViewModel : ObservableObject
     [ObservableProperty]
     public partial int SelectedRarityIndex { get; set; }
 
-    partial void OnSelectedRarityIndexChanged(int value)
-    {
-        Is5Selected = value == 0;
-        Is4Selected = value == 1;
-    }
-
-    [ObservableProperty]
-    public partial bool Is5Selected { get; set; }
-
-    [ObservableProperty]
-    public partial bool Is4Selected { get; set; }
-
     [ObservableProperty]
     public partial double ColumnWidth { get; set; }
 
@@ -555,7 +546,6 @@ public partial class PoolViewModel : ObservableObject
         Count5Text = $"{stat.Count5} [{Percent(stat.Count5, stat.Total)}%]";
         Count4Text = $"{stat.Count4} [{Percent(stat.Count4, stat.Total)}%]";
         Count3Text = $"{stat.Count3} [{Percent(stat.Count3, stat.Total)}%]";
-        Is5Selected = true;
 
         bool showUpColumn = GachaPools.IsEventPool(stat.PoolId);
 

@@ -39,13 +39,18 @@ public static class UgfService
             : parameters!.LanguageCode;
 
         var records = new List<UgfItem>();
-        int seq = 0;
+
+        var occurrences = new Dictionary<(long Unix, string ItemId), int>();
         foreach (var (poolId, list) in pool)
         {
             foreach (var r in list)
             {
                 string itemId = r.ResourceId.ToString(CultureInfo.InvariantCulture);
                 string time = r.Time.Replace(' ', 'T');
+                long unix = ToUnixSeconds(r.Time, cn);
+                var occKey = (unix, itemId);
+                int occurrence = occurrences.TryGetValue(occKey, out int n) ? n : 0;
+                occurrences[occKey] = occurrence + 1;
                 records.Add(new UgfItem
                 {
                     Pool = poolId,
@@ -57,7 +62,7 @@ public static class UgfService
                     Rarity = r.QualityLevel,
                     Count = Math.Max(r.Count, 1),
 
-                    Id = $"{ToUnixSeconds(r.Time, cn)}-{itemId}-{seq++}",
+                    Id = $"{unix}-{itemId}-{occurrence}",
                 });
             }
         }
@@ -295,7 +300,7 @@ public class UgfFile
     public string Format { get; set; } = "UGF";
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "1.2";
+    public string Version { get; set; } = "1.3";
 
     [JsonPropertyName("exporter")]
     public UgfExporter Exporter { get; set; } = new();

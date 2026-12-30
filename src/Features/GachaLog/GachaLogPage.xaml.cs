@@ -2,6 +2,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Arietta.Core;
+using Arietta.Features.CloudGame;
 using Arietta.Features.GameLauncher;
 using Arietta.Features.ViewHost;
 using Arietta.Frameworks;
@@ -33,7 +34,20 @@ public sealed partial class GachaLogPage : PageBase
 
         bool cloudGameSupported = IsCloudGameSupported();
         MenuFlyoutItem_ViaCloudGame.Visibility = cloudGameSupported ? Visibility.Visible : Visibility.Collapsed;
+        MenuFlyoutItem_CloudDirect.Visibility = cloudGameSupported ? Visibility.Visible : Visibility.Collapsed;
         ViewModel.CloudGameFetchRequested = cloudGameSupported ? OpenCloudGameWindow : null;
+
+        CloudGamePlayWindow.OpenStateChanged += OnCloudGameOpenStateChanged;
+        Unloaded += (_, _) => CloudGamePlayWindow.OpenStateChanged -= OnCloudGameOpenStateChanged;
+        UpdateCloudGameRefreshButton();
+    }
+
+    private void OnCloudGameOpenStateChanged() => DispatcherQueue.TryEnqueue(UpdateCloudGameRefreshButton);
+
+    private void UpdateCloudGameRefreshButton()
+    {
+        RefreshSplitButton.CommandParameter =
+            IsCloudGameSupported() && CloudGamePlayWindow.IsOpen ? "cloudgame" : "all";
     }
 
     private void UpdatePoolColumnWidth()
@@ -158,32 +172,9 @@ public sealed partial class GachaLogPage : PageBase
         }
     }
 
-
     private void DeletePlayer_Click(object sender, RoutedEventArgs e)
     {
-        _ = DeletePlayerAsync();
-    }
-
-
-    private async Task DeletePlayerAsync()
-    {
-        if (ViewModel.SelectedPlayer is not { } playerId)
-        {
-            return;
-        }
-        var dialog = new ContentDialog
-        {
-            Title = Lang.Instance.GachaLogPage_DeletePlayer,
-            Content = string.Format(Lang.Instance.GachaLogPage_DeleteConfirmText, playerId),
-            PrimaryButtonText = Lang.Instance.GachaLogPage_Delete,
-            CloseButtonText = Lang.Instance.Common_Cancel,
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = this.XamlRoot,
-        };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-        {
-            ViewModel.DeletePlayerCommand.Execute(null);
-        }
+        new GachaDeleteWindow(ids => ViewModel.DeletePlayers(ids)).Activate();
     }
 
 
@@ -309,9 +300,40 @@ public sealed partial class GachaLogPage : PageBase
         OpenCloudGameWindow();
     }
 
-    private void OpenCloudGameWindow()
+    private async void CloudDirect_Click(object sender, RoutedEventArgs e)
     {
-        var window = new CloudGameWindow(async parameters => await ViewModel.ImportFromParamsAsync(parameters));
+        await OpenCloudDirectAsync();
+    }
+
+    private async void OpenCloudGameWindow()
+    {
+        if (CloudGameSession.IsValid)
+        {
+            var (parameters, _) = await CloudGameClient.TryBuildParamsFromSessionAsync();
+            if (parameters is not null)
+            {
+                await ViewModel.ImportFromParamsAsync(parameters);
+                return;
+            }
+        }
+
+        var window = new CloudGameWindow(async parameters => await ViewModel.ImportFromParamsAsync(parameters),
+            mode: CloudGameWindowMode.ManualGrab);
+        window.Activate();
+    }
+
+    private async Task OpenCloudDirectAsync()
+    {
+        string? target = ViewModel.SelectedPlayer;
+        var (parameters, _) = await CloudGameClient.TryBuildParamsFromSavedLoginAsync(target);
+        if (parameters is not null)
+        {
+            await ViewModel.ImportFromParamsAsync(parameters);
+            return;
+        }
+
+        var window = new CloudGameWindow(async p => await ViewModel.ImportFromParamsAsync(p), target,
+            CloudGameWindowMode.AutoImport);
         window.Activate();
     }
 

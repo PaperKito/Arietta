@@ -34,6 +34,8 @@ public sealed partial class MainView : UserControl
     private static readonly Microsoft.UI.Xaml.Media.Imaging.BitmapImage DefaultBackground =
         new(new Uri("ms-appx:///Assets/Image/bg_default.jpg"));
 
+    private static Type? _pluginPageFallback;
+
 
     public MainView()
     {
@@ -386,6 +388,7 @@ public sealed partial class MainView : UserControl
     private void NavigateTo(Type? page, object? param = null, NavigationTransitionInfo? infoOverride = null)
     {
         page ??= typeof(LauncherPage);
+        _pluginPageFallback = null;
 
         if (page == typeof(GameSettingPage) && CurrentGameEntry?.IsExternal == true)
         {
@@ -405,7 +408,11 @@ public sealed partial class MainView : UserControl
             && CurrentGameEntry?.IsExternal == true
             && CurrentGameEntry.Pack?.Capabilities.Gacha == true)
         {
-            page = typeof(Features.GamePacks.PackGachaPage);
+            Type? gachaOverride = CurrentGameEntry.Pack is { } gachaPack
+                ? Features.PluginHost.PluginLoader.ForPack(gachaPack.PluginId)?.ResolveContentType("gacha")
+                : null;
+            page = gachaOverride ?? typeof(Features.GamePacks.PackCommunityPage);
+            _pluginPageFallback = typeof(Features.GamePacks.PackCommunityPage);
             param = null;
         }
 
@@ -424,7 +431,8 @@ public sealed partial class MainView : UserControl
             catch (Exception ex)
             {
                 AppConfig.GetLogger("PluginHost").LogError(ex, "Failed to open plugin page {Page}", page.FullName);
-                MainView_Frame.Navigate(typeof(Features.GamePacks.PackCommunityPage));
+
+                MainView_Frame.Navigate(_pluginPageFallback ?? typeof(Features.GamePacks.PackCommunityPage));
             }
             if (page.Name is nameof(LauncherPage))
             {

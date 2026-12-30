@@ -903,6 +903,7 @@ public sealed partial class GameSelector : UserControl
         Border_FullBackground.IsHitTestVisible = false;
         _cardsOpen = false;
         _isGameBizDisplayPressed = false;
+        CarHideServerFlyout();
         ShowCarLogo = false;
         CardsStage.Visibility = Visibility.Collapsed;
 

@@ -102,7 +102,8 @@
                       PlaceholderText="{x:Bind lang:Lang.Instance.GachaLogPage_SelectPlayer, Mode=OneWay}"
                       SelectedItem="{x:Bind ViewModel.SelectedPlayer, Mode=TwoWay}" />
 
-            <SplitButton Height="32"
+            <SplitButton x:Name="RefreshSplitButton"
+                         Height="32"
                          Command="{x:Bind ViewModel.RefreshCommand}"
                          CommandParameter="all"
                          IsEnabled="{x:Bind ViewModel.IsLoading, Mode=OneWay, Converter={StaticResource BoolReversedConverter}}">
@@ -130,6 +131,10 @@
                         <MenuFlyoutItem x:Name="MenuFlyoutItem_ViaCloudGame"
                                         Click="CloudGame_Click"
                                         Text="{x:Bind lang:Lang.Instance.GachaLogPage_ViaCloudGame, Mode=OneWay}" />
+
+                        <MenuFlyoutItem x:Name="MenuFlyoutItem_CloudDirect"
+                                        Click="CloudDirect_Click"
+                                        Text="{x:Bind lang:Lang.Instance.GachaLogPage_CloudDirect, Mode=OneWay}" />
                     </MenuFlyout>
                 </SplitButton.Flyout>
             </SplitButton>
@@ -435,33 +440,50 @@
                                                            Text="{x:Bind Count3Text}" />
                                             </Grid>
 
-                                            <cwc:Segmented Margin="0,10,0,6"
-                                                           HorizontalAlignment="Stretch"
-                                                           SelectedIndex="{x:Bind SelectedRarityIndex, Mode=TwoWay}">
-                                                <cwc:SegmentedItem>
-                                                    <TextBlock FontSize="15"
-                                                               FontWeight="SemiBold"
-                                                               Foreground="{StaticResource GachaStar5}"
-                                                               IsTextScaleFactorEnabled="False"
-                                                               Text="5★" />
-                                                </cwc:SegmentedItem>
-                                                <cwc:SegmentedItem>
-                                                    <TextBlock FontSize="15"
-                                                               FontWeight="SemiBold"
-                                                               Foreground="{StaticResource GachaStar4}"
-                                                               IsTextScaleFactorEnabled="False"
-                                                               Text="4★" />
-                                                </cwc:SegmentedItem>
-                                            </cwc:Segmented>
+                                            <Grid Margin="0,10,0,0">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <Pivot SelectedIndex="{x:Bind SelectedRarityIndex, Mode=TwoWay}">
+                                                    <Pivot.Resources>
+                                                        <Thickness x:Key="PivotItemMargin">0,0,0,0</Thickness>
+                                                        <Thickness x:Key="PivotHeaderItemMargin">12,0,12,0</Thickness>
+                                                        <Style BasedOn="{StaticResource DefaultPivotHeaderItemStyle}" TargetType="PivotHeaderItem">
+                                                            <Setter Property="Height" Value="36" />
+                                                        </Style>
+                                                    </Pivot.Resources>
 
-                                            <ItemsControl Margin="0,2,0,0"
-                                                          ItemTemplate="{StaticResource BarItemTemplate}"
-                                                          ItemsSource="{x:Bind Items5}"
-                                                          Visibility="{x:Bind Is5Selected, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                            <ItemsControl Margin="0,2,0,0"
-                                                          ItemTemplate="{StaticResource BarItemTemplate}"
-                                                          ItemsSource="{x:Bind Items4}"
-                                                          Visibility="{x:Bind Is4Selected, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                    <PivotItem>
+
+                                                        <ItemsControl Margin="0,2,0,0"
+                                                                      ItemTemplate="{StaticResource BarItemTemplate}"
+                                                                      ItemsSource="{x:Bind Items5}" />
+                                                    </PivotItem>
+                                                    <PivotItem>
+                                                        <ItemsControl Margin="0,2,0,0"
+                                                                      ItemTemplate="{StaticResource BarItemTemplate}"
+                                                                      ItemsSource="{x:Bind Items4}" />
+                                                    </PivotItem>
+                                                </Pivot>
+                                                <cwc:Segmented HorizontalAlignment="Stretch"
+                                                               VerticalAlignment="Top"
+                                                               SelectedIndex="{x:Bind SelectedRarityIndex, Mode=TwoWay}">
+                                                    <cwc:SegmentedItem>
+                                                        <TextBlock FontSize="15"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{StaticResource GachaStar5}"
+                                                                   IsTextScaleFactorEnabled="False"
+                                                                   Text="5★" />
+                                                    </cwc:SegmentedItem>
+                                                    <cwc:SegmentedItem>
+                                                        <TextBlock FontSize="15"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{StaticResource GachaStar4}"
+                                                                   IsTextScaleFactorEnabled="False"
+                                                                   Text="4★" />
+                                                    </cwc:SegmentedItem>
+                                                </cwc:Segmented>
+                                            </Grid>
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>

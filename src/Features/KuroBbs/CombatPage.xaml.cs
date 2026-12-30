@@ -49,7 +49,7 @@ public sealed partial class CombatPage : PageBase
 
     private long _selectedPeriodEnd = -1;
 
-    private (int Major, int Minor) _matrixAnchorVersion = (3, 8);
+    private (int Major, int Minor) _matrixAnchorVersion = (4, 0);
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = false };
 

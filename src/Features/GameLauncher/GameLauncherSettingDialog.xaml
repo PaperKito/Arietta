@@ -258,7 +258,7 @@
                                     Command="{x:Bind RepairGameCommand}"
                                     CornerRadius="8"
                                     Style="{ThemeResource DateTimePickerFlyoutButtonStyle}"
-                                    Visibility="{x:Bind UninstallAndRepairEnabled}">
+                                    Visibility="{x:Bind RepairEnabled}">
                                 <TextBlock Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Text="{x:Bind lang:Lang.Instance.LauncherPage_RepairGame, Mode=OneWay}" />
                             </Button>
                             <Button x:Name="Button_StartRepairing"

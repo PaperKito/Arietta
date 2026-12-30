@@ -12,25 +12,9 @@ using WinRT.Interop;
 
 namespace Arietta.Features.GameLauncher;
 
-public sealed class SpaceCheckConfig
-{
-    public double AvailableGB { get; set; } = 59.49;
-
-    public double DownloadGB { get; set; } = 62.523;
-
-    public double UnzipGB { get; set; } = 8.344;
-
-    public bool ForceShow { get; set; } = true;
-
-    public double RequiredGB => DownloadGB + UnzipGB;
-
-    public bool Enough => AvailableGB >= RequiredGB;
-}
-
 public sealed partial class SpaceCheckDialog : ContentDialog
 {
 
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private readonly bool _realMode;
     private readonly long _downloadBytes;
@@ -44,12 +28,6 @@ public sealed partial class SpaceCheckDialog : ContentDialog
     private readonly GameUpdateService.GameUpdateState? _state;
 
     public bool SpaceSatisfied { get; private set; }
-
-    public SpaceCheckDialog()
-    {
-        InitializeComponent();
-        Render(LoadConfig());
-    }
 
     public SpaceCheckDialog(long downloadBytes, long requiredBytes, string gameDir, long checkBytes = 0,
         GameBiz? biz = null, GameUpdateService.GameUpdateState? state = null)
@@ -131,45 +109,7 @@ public sealed partial class SpaceCheckDialog : ContentDialog
         }
     }
 
-    public static bool HasSimConfig()
-    {
-        string baseDir = AppContext.BaseDirectory;
-        return File.Exists(Path.Combine(baseDir, "space-sim.json"))
-            || File.Exists(Path.GetFullPath(Path.Combine(baseDir, "..", "sim.json")));
-    }
 
-    public static SpaceCheckConfig LoadConfig()
-    {
-        string baseDir = AppContext.BaseDirectory;
-        string[] candidates =
-        [
-            Path.Combine(baseDir, "space-sim.json"),
-            Path.GetFullPath(Path.Combine(baseDir, "..", "sim.json")),
-        ];
-        foreach (string path in candidates)
-        {
-            try
-            {
-                if (!File.Exists(path))
-                {
-                    continue;
-                }
-                var cfg = JsonSerializer.Deserialize<SpaceCheckConfig>(File.ReadAllText(path), JsonOptions);
-                if (cfg is not null)
-                {
-                    return cfg;
-                }
-            }
-            catch (Exception ex)
-            {
-                AppConfig.GetLogger<SpaceCheckDialog>().LogWarning(ex, "Failed to read space check config {Path}", path);
-            }
-        }
-        return new SpaceCheckConfig();
-    }
-
-
-    private static long Bytes(double gb) => (long)(gb * 1024L * 1024L * 1024L);
 
 
     private static long? ReadAvailableBytes(string gameDir)
@@ -194,8 +134,6 @@ public sealed partial class SpaceCheckDialog : ContentDialog
     private long? ReadAvailableBytes() => ReadAvailableBytes(_gameDir);
 
 
-    private void Render(SpaceCheckConfig cfg)
-        => RenderBytes(Bytes(cfg.DownloadGB), Bytes(cfg.RequiredGB), Bytes(cfg.AvailableGB));
 
 
     private void RenderBytes(long download, long required, long? available)
@@ -303,13 +241,6 @@ public sealed partial class SpaceCheckDialog : ContentDialog
             RenderBytes(_downloadBytes, _currentRequiredBytes, available);
             return;
         }
-        var cfg = LoadConfig();
-        if (cfg.Enough)
-        {
-            Hide();
-            return;
-        }
-        Render(cfg);
     }
 
 

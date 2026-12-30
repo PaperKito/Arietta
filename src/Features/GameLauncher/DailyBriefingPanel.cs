@@ -4,12 +4,14 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Arietta.Core;
+using Arietta.Features.GamePacks;
 using Arietta.Localization;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace Arietta.Features.GameLauncher;
@@ -278,6 +280,245 @@ public static class DailyBriefingPanel
         }
     }
 
+    private static readonly Dictionary<string, PackBriefingModel> _packCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string PackCacheKey(GamePack pack) => $"{pack.Id}|{pack.ServerCode}";
+
+    public static bool SupportsPack(GamePack? pack)
+        => pack is not null && GamePackService.CanProvide(pack, "briefing-model");
+
+    public static PackBriefingModel? GetCachedPack(GamePack pack)
+        => _packCache.TryGetValue(PackCacheKey(pack), out var data) ? data : null;
+
+    public static async Task PrefetchPackAsync(GamePack pack, Action? onCompleted = null)
+    {
+        try
+        {
+            _packCache[PackCacheKey(pack)] = await FetchPackAsync(pack);
+        }
+        catch
+        {
+
+        }
+        finally
+        {
+            onCompleted?.Invoke();
+        }
+    }
+
+    public static async Task<PackBriefingModel> FetchPackAsync(GamePack pack)
+    {
+        try
+        {
+            JsonElement result = await GamePackService.RunProviderAsync(
+                pack, "briefing-model",
+                new
+                {
+                    credential = PackCommunityPage.ReadCredential(pack),
+                    server = pack.ServerCode,
+                    data_dir = PackCommunityPage.DataDir(pack),
+                },
+                20);
+            return ParsePackModel(pack, result);
+        }
+        catch (Exception ex)
+        {
+            string message = string.IsNullOrWhiteSpace(ex.Message) ? Lang.Instance.DailyBriefing_Error
+                : $"{Lang.Instance.DailyBriefing_Error}：{ex.Message}";
+            return new PackBriefingModel { Hint = message };
+        }
+    }
+
+    private static PackBriefingModel ParsePackModel(GamePack pack, JsonElement root)
+    {
+        var model = new PackBriefingModel
+        {
+            IsSuccess = true,
+            Title = GetJsonString(root, "title"),
+            Role = GetJsonString(root, "role"),
+            Uid = GetJsonString(root, "uid"),
+            Server = GetJsonString(root, "server"),
+            Level = root.TryGetProperty("level", out JsonElement level) && level.ValueKind == JsonValueKind.Number
+                ? level.GetInt32() : 0,
+            ButtonIcon = ResolvePackIcon(pack, GetJsonString(root, "buttonIcon")),
+            Hint = GetJsonString(root, "hint"),
+        };
+        if (root.TryGetProperty("items", out JsonElement items) && items.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in items.EnumerateArray())
+            {
+                model.Items.Add(new BriefingItem
+                {
+                    Title = GetJsonString(item, "title"),
+                    ValueText = GetJsonString(item, "value"),
+                    StatusText = GetJsonString(item, "status"),
+                    IconUrl = ResolvePackIcon(pack, GetJsonString(item, "icon")),
+                });
+            }
+        }
+        return model;
+    }
+
+    private static string GetJsonString(JsonElement root, string name)
+        => root.ValueKind == JsonValueKind.Object
+           && root.TryGetProperty(name, out JsonElement value)
+           && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? ""
+            : "";
+
+    private static string ResolvePackIcon(GamePack pack, string icon)
+    {
+        if (string.IsNullOrWhiteSpace(icon))
+        {
+            return "";
+        }
+        if (icon.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || icon.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || icon.StartsWith("ms-appx://", StringComparison.OrdinalIgnoreCase)
+            || icon.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+        {
+            return icon;
+        }
+        string full = Path.IsPathRooted(icon) ? icon : Path.Combine(pack.Folder, icon);
+        return File.Exists(full) ? Path.GetFullPath(full) : "";
+    }
+
+    public static ImageSource? IconSourceForPack(GamePack pack)
+    {
+        try
+        {
+            PackBriefingModel? cached = GetCachedPack(pack);
+            if (cached is null)
+            {
+                return null;
+            }
+            string icon = cached.ButtonIcon;
+            if (icon.Length == 0)
+            {
+                icon = pack.IconPath;
+            }
+            if (icon.Length == 0 || !File.Exists(icon))
+            {
+                return null;
+            }
+            return new BitmapImage(new Uri(Path.GetFullPath(icon)));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static async Task ShowPackAsync(FrameworkElement target, GamePack pack)
+    {
+        var panel = new StackPanel { MinWidth = 300, MaxWidth = 340, Spacing = 8 };
+        var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        var body = new StackPanel { Spacing = 2 };
+
+        var header = new TextBlock
+        {
+            Text = Lang.Instance.DailyBriefing_Desc,
+            FontSize = 12,
+            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        };
+        panel.Children.Add(header);
+        panel.Children.Add(body);
+
+        var refresh = new Button
+        {
+            Content = Lang.Instance.DailyBriefing_Refresh,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Height = 32,
+        };
+        panel.Children.Add(refresh);
+
+        async Task ReloadAsync(bool showPlaceholder)
+        {
+            refresh.IsEnabled = false;
+            if (showPlaceholder)
+            {
+                body.Children.Clear();
+                body.Children.Add(new TextBlock { Text = "…", FontSize = 12 });
+            }
+            var data = await FetchPackAsync(pack);
+            _packCache[PackCacheKey(pack)] = data;
+            body.Children.Clear();
+            if (!string.IsNullOrWhiteSpace(data.Title))
+            {
+                header.Text = data.Title;
+            }
+            FillPackBody(body, data);
+            refresh.IsEnabled = true;
+        }
+
+        refresh.Click += async (_, _) => await ReloadAsync(showPlaceholder: false);
+
+        FlyoutBase.SetAttachedFlyout(target, flyout);
+        flyout.ShowAt(target);
+
+        var cached = GetCachedPack(pack);
+        if (cached is { IsSuccess: true })
+        {
+            if (!string.IsNullOrWhiteSpace(cached.Title))
+            {
+                header.Text = cached.Title;
+            }
+            FillPackBody(body, cached);
+            _ = ReloadAsync(showPlaceholder: false);
+        }
+        else
+        {
+            await ReloadAsync(showPlaceholder: true);
+        }
+    }
+
+    private static void FillPackBody(StackPanel body, PackBriefingModel data)
+    {
+        if (!string.IsNullOrWhiteSpace(data.Hint))
+        {
+            body.Children.Add(new TextBlock
+            {
+                Text = data.Hint,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            });
+        }
+        if (data.Items.Count == 0)
+        {
+            return;
+        }
+
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        head.Children.Add(new TextBlock { Text = data.Role, FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        if (!string.IsNullOrWhiteSpace(data.Uid))
+        {
+            head.Children.Add(new TextBlock
+            {
+                Text = $"ID {data.Uid}",
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            });
+        }
+        if (data.Level > 0)
+        {
+            head.Children.Add(new TextBlock
+            {
+                Text = $"Lv.{data.Level}",
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            });
+        }
+        body.Children.Add(head);
+
+        foreach (var item in data.Items)
+        {
+            body.Children.Add(BuildRow(item));
+        }
+    }
+
     private static Grid BuildRow(BriefingItem item)
     {
         var row = new Grid { ColumnSpacing = 10, Margin = new Thickness(0, 3, 0, 3) };
@@ -293,7 +534,7 @@ public static class DailyBriefingPanel
                 Height = 26,
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            try { image.Source = LocalIconSource(item.IconUrl) ?? new BitmapImage(new Uri(item.IconUrl)); } catch { }
+            try { image.Source = LocalIconSource(item.IconUrl) ?? IconFrom(item.IconUrl); } catch { }
             row.Children.Add(image);
         }
         else
@@ -331,6 +572,30 @@ public static class DailyBriefingPanel
         Grid.SetColumn(value, 2);
         row.Children.Add(value);
         return row;
+    }
+
+    private static ImageSource? IconFrom(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return null;
+        }
+        try
+        {
+            if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("ms-appx://", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+            {
+                return new BitmapImage(new Uri(url));
+            }
+            string full = Path.GetFullPath(url);
+            return File.Exists(full) ? new BitmapImage(new Uri(full)) : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static ImageSource? LocalIconSource(string? url)
@@ -387,5 +652,26 @@ public sealed class DailyBriefingData
     public string? RoleName { get; set; }
     public string? ServerName { get; set; }
     public int Level { get; set; }
+    public List<BriefingItem> Items { get; } = [];
+}
+
+public sealed class PackBriefingModel
+{
+    public bool IsSuccess { get; set; }
+
+    public string Title { get; init; } = "";
+
+    public string Role { get; init; } = "";
+
+    public string Uid { get; init; } = "";
+
+    public string Server { get; init; } = "";
+
+    public int Level { get; init; }
+
+    public string ButtonIcon { get; init; } = "";
+
+    public string Hint { get; init; } = "";
+
     public List<BriefingItem> Items { get; } = [];
 }

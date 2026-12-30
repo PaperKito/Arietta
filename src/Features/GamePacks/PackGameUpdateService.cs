@@ -282,6 +282,30 @@ internal static class PackGameUpdateService
         var pack = entry.Pack ?? throw new InvalidOperationException("该条目没有游戏包。");
         var rsp = await FetchAsync(pack, entry);
         _planCache[entry.Key] = rsp;
+
+        if (rsp.Delta is { Parts.Count: > 0 } delta)
+        {
+            var partEntries = delta.Parts.Select((p, i) => new GameResourceEntry
+            {
+                Dest = $"delta.zip.{i + 1:D3}",
+                Md5 = string.IsNullOrEmpty(p.Md5) ? null : p.Md5,
+                Size = p.Size,
+                Url = p.Url,
+            }).ToList();
+            long requiredBytes = delta.DownloadBytes + delta.StagingBytes;
+            var partPlan = BuildPlan(partEntries, "", delta.DownloadBytes, rsp.Latest);
+            var partState = new GameUpdateService.GameUpdateState
+            {
+                Kind = GameUpdateService.UpdateKind.Update,
+                LocalVersion = rsp.Version,
+                TargetVersion = rsp.Latest,
+                Plan = partEntries,
+                PlanInfo = partPlan,
+                TotalBytes = requiredBytes,
+                RequiredDiskSpace = requiredBytes,
+            };
+            return (partState, partPlan);
+        }
         var manifest = rsp.Manifest ?? throw new InvalidOperationException(Lang.Instance.GameUpdate_ErrNoManifest);
         List<GameResourceEntry> files = await LoadManifestAsync(manifest, CancellationToken.None);
         var plan = BuildPlan(files, manifest.BaseUrl, files.Sum(f => f.Size), rsp.Latest);
@@ -331,6 +355,19 @@ internal static class PackGameUpdateService
             });
     }
 
+    public static bool StartRepair(GameRegistry.GameEntry entry)
+    {
+        var pack = entry.Pack ?? throw new InvalidOperationException("该条目没有游戏包。");
+        string gameDir = GameDir(pack) ?? throw new InvalidOperationException("未定位游戏目录。");
+        return GameUpdateSession.Current.StartPack(entry.Key, entry.Biz, GameUpdateService.UpdateKind.Update,
+            null, 0, 0,
+            async (progress, ct) =>
+            {
+                int repaired = await RepairAsync(pack, gameDir, progress, ct);
+                InAppToast.MainWindow?.Success(string.Format(Lang.Instance.GameUpdate_RepairDone, repaired));
+            }, errorTitle: Lang.Instance.LauncherPage_RepairGame);
+    }
+
     private static async Task InstallAsync(GameRegistry.GameEntry entry, string installDir,
         IProgress<GameDownloadProgress> progress, CancellationToken ct)
     {
@@ -339,14 +376,32 @@ internal static class PackGameUpdateService
         {
             rsp = await FetchAsync(pack, entry);
         }
+
+        if (rsp.Delta is { Parts.Count: > 0 } delta)
+        {
+            await RunUpdaterAsync(pack, rsp, delta, progress, ct, gameDirOverride: installDir);
+            if (FindPackExe(installDir, pack) is { } deltaExe)
+            {
+                GamePackService.SetExePath(pack, deltaExe);
+                _logger.LogInformation("Pack install: game exe backfilled {Exe}", deltaExe);
+            }
+            else
+            {
+                _logger.LogWarning("Pack install: game exe not found in {Dir}; locate it manually in settings", installDir);
+            }
+            try { GameUpdateService.DeleteStaging(installDir); } catch { }
+            _logger.LogInformation("Pack install done (delta): {Version}", rsp.Latest);
+            return;
+        }
         var manifest = rsp.Manifest ?? throw new InvalidOperationException(Lang.Instance.GameUpdate_ErrNoManifest);
         List<GameResourceEntry> files = await LoadManifestAsync(manifest, ct);
         var plan = BuildPlan(files, manifest.BaseUrl, files.Sum(f => f.Size), rsp.Latest);
 
         string stageDir = StagingDir(installDir, rsp.Latest);
         Directory.CreateDirectory(stageDir);
-        long downloaded = await GameUpdateService.PrepareStagingAsync(entry.Biz, plan, stageDir, installDir,
-            progress, ct, channelSetOverride: BuildChannels(manifest.BaseUrl), hardLinkFromSiblings: false);
+
+        long downloaded = await PrepareStagingWithFreshUrlsAsync(entry, pack, rsp, manifest, files,
+            stageDir, installDir, progress, ct);
 
         var reportApplying = GameUpdateService.MakeThrottledReporter(progress, plan.TotalBytes, DownloadPhase.Applying);
         reportApplying(0, files.Count, 0, force: true);
@@ -374,6 +429,134 @@ internal static class PackGameUpdateService
         }
         _logger.LogInformation("Pack install done: {Version}, {Files} files, {Bytes} bytes downloaded",
             rsp.Latest, files.Count, downloaded);
+    }
+
+    private static async Task<long> PrepareStagingWithFreshUrlsAsync(
+        GameRegistry.GameEntry entry, GamePack pack, ProviderUpdate rsp, ManifestDecl manifest,
+        List<GameResourceEntry> files, string stageDir, string installDir,
+        IProgress<GameDownloadProgress> progress, CancellationToken ct)
+    {
+        const long BatchBytes = 1L << 30;
+        const int RefreshRetry = 2;
+        long totalBytes = files.Sum(f => f.Size);
+        var batches = ChunkByBytes(files, BatchBytes);
+        string baseUrl = manifest.BaseUrl;
+        long downloaded = 0;
+        int doneFiles = 0;
+
+        _logger.LogInformation("Pack full install: {Files} files, {Bytes} bytes in {Batches} fresh-url batches",
+            files.Count, totalBytes, batches.Count);
+
+        foreach (var batch in batches)
+        {
+            ct.ThrowIfCancellationRequested();
+            long batchBytes = batch.Sum(f => f.Size);
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+
+                    var fresh = await FetchAsync(pack, entry);
+                    if (!string.IsNullOrWhiteSpace(fresh.Manifest?.BaseUrl))
+                    {
+                        baseUrl = fresh.Manifest.BaseUrl;
+                    }
+                    var refreshed = batch.Select(f => new GameResourceEntry
+                    {
+                        Dest = f.Dest,
+                        Md5 = f.Md5,
+                        Size = f.Size,
+                        Url = JoinUrl(baseUrl, f.Dest),
+                    }).ToList();
+                    var batchPlan = BuildPlan(refreshed, baseUrl, batchBytes, rsp.Latest);
+                    var wrapped = new OffsetProgress(progress, downloaded, doneFiles, files.Count, totalBytes);
+                    await GameUpdateService.PrepareStagingAsync(entry.Biz, batchPlan, stageDir, installDir,
+                        wrapped, ct, channelSetOverride: BuildChannels(baseUrl), hardLinkFromSiblings: false);
+                    downloaded += batchBytes;
+                    doneFiles += batch.Count;
+                    _logger.LogInformation("Pack full install: batch {Done}/{Total} files, {Bytes} bytes, url refreshed",
+                        doneFiles, files.Count, downloaded);
+                    break;
+                }
+                catch (Exception ex) when (attempt < RefreshRetry && IsUrlExpired(ex))
+                {
+                    _logger.LogWarning(ex,
+                        "Pack full install: batch URL expired (attempt {Attempt}/{Max}), refreshing signature",
+                        attempt + 1, RefreshRetry);
+                    await Task.Delay(TimeSpan.FromSeconds(attempt + 1), ct);
+                }
+            }
+        }
+        return downloaded;
+    }
+
+    private static bool IsUrlExpired(Exception ex)
+    {
+        for (Exception? cur = ex; cur is not null; cur = cur.InnerException)
+        {
+            string msg = cur.Message;
+            if (msg.Contains("403", StringComparison.Ordinal)
+                || msg.Contains("401", StringComparison.Ordinal)
+                || msg.Contains("Forbidden", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<List<GameResourceEntry>> ChunkByBytes(List<GameResourceEntry> files, long maxBytes)
+    {
+        var chunks = new List<List<GameResourceEntry>>();
+        var cur = new List<GameResourceEntry>();
+        long curBytes = 0;
+        foreach (var f in files)
+        {
+            if (cur.Count > 0 && curBytes + f.Size > maxBytes)
+            {
+                chunks.Add(cur);
+                cur = new List<GameResourceEntry>();
+                curBytes = 0;
+            }
+            cur.Add(f);
+            curBytes += f.Size;
+        }
+        if (cur.Count > 0)
+        {
+            chunks.Add(cur);
+        }
+        return chunks;
+    }
+
+    private sealed class OffsetProgress : IProgress<GameDownloadProgress>
+    {
+        private readonly IProgress<GameDownloadProgress> _inner;
+        private readonly long _bytesOffset;
+        private readonly int _filesOffset;
+        private readonly int _totalFiles;
+        private readonly long _totalBytes;
+
+        public OffsetProgress(IProgress<GameDownloadProgress> inner, long bytesOffset, int filesOffset,
+            int totalFiles, long totalBytes)
+        {
+            _inner = inner;
+            _bytesOffset = bytesOffset;
+            _filesOffset = filesOffset;
+            _totalFiles = totalFiles;
+            _totalBytes = totalBytes;
+        }
+
+        public void Report(GameDownloadProgress value) => _inner.Report(new GameDownloadProgress
+        {
+            Phase = value.Phase,
+            CompletedFiles = (int)Math.Min(_filesOffset + value.CompletedFiles, int.MaxValue),
+            TotalFiles = _totalFiles,
+            ReceivedBytes = _bytesOffset + value.ReceivedBytes,
+            TotalBytes = _totalBytes,
+            SpeedBytesPerSec = value.SpeedBytesPerSec,
+            OverallProgress = value.OverallProgress,
+        });
     }
 
     private static async Task UpdateAsync(GameRegistry.GameEntry entry, GameUpdateService.GameUpdateState state,
@@ -457,19 +640,68 @@ internal static class PackGameUpdateService
             rsp.Latest, missing.Count, archiveFiles.Count);
     }
 
-    private static async Task RunUpdaterAsync(GamePack pack, ProviderUpdate rsp, DeltaDecl delta,
-        IProgress<GameDownloadProgress> progress, CancellationToken ct,
-        string method = "update-run", string? versionOverride = null)
+    private static async Task<int> RepairAsync(GamePack pack, string gameDir,
+        IProgress<GameDownloadProgress> progress, CancellationToken ct)
     {
-        string gameDir = GameDir(pack) ?? throw new InvalidOperationException("未定位游戏目录。");
+        long speedLimitBytes = GameUpdateService.DownloadSpeedLimitBytesPerSec;
+        int speedLimitMbps = speedLimitBytes <= 0
+            ? 0
+            : (int)Math.Clamp(speedLimitBytes / (1024L * 1024L), 0, int.MaxValue);
+        int threads = Math.Clamp(GameUpdateService.DownloadThreads, 1, 16);
+        object reqParams = new
+        {
+            server = pack.ServerId,
+            dir = gameDir,
+            download_options = new
+            {
+                speed_limit_mbps = speedLimitMbps,
+                threads = threads,
+            },
+        };
         var provider = pack.UpdateProvider
             ?? throw new InvalidOperationException("该游戏包没有配置 updateProvider（update-provider.exe）。");
+        var emptyDelta = new DeltaDecl();
+        var emptyRsp = new ProviderUpdate();
+        int repaired = 0;
+        await GamePackService.RunProviderStreamAsync(pack, provider, "repair-run", reqParams,
+            line =>
+            {
+                if (line.TryGetProperty("type", out var t) && t.GetString() == "done"
+                    && line.TryGetProperty("repaired", out var r) && r.TryGetInt32(out var n))
+                {
+                    repaired = n;
+                }
+                ForwardUpdaterLine(line, progress, emptyDelta, emptyRsp);
+            }, ct);
+        _logger.LogInformation("Pack repair done: repaired={Repaired} files", repaired);
+        return repaired;
+    }
+
+    private static async Task RunUpdaterAsync(GamePack pack, ProviderUpdate rsp, DeltaDecl delta,
+        IProgress<GameDownloadProgress> progress, CancellationToken ct,
+        string method = "update-run", string? versionOverride = null, string? gameDirOverride = null)
+    {
+        string gameDir = gameDirOverride ?? GameDir(pack)
+            ?? throw new InvalidOperationException("未定位游戏目录。");
+        var provider = pack.UpdateProvider
+            ?? throw new InvalidOperationException("该游戏包没有配置 updateProvider（update-provider.exe）。");
+
+        long speedLimitBytes = GameUpdateService.DownloadSpeedLimitBytesPerSec;
+        int speedLimitMbps = speedLimitBytes <= 0
+            ? 0
+            : (int)Math.Clamp(speedLimitBytes / (1024L * 1024L), 0, int.MaxValue);
+        int threads = Math.Clamp(GameUpdateService.DownloadThreads, 1, 16);
         object reqParams = new
         {
             game_dir = gameDir,
             latest = versionOverride ?? rsp.Latest,
             base_url = rsp.Manifest?.BaseUrl ?? "",
             hpatchz_path = GameUpdateService.LocateHpatchz(),
+            download_options = new
+            {
+                speed_limit_mbps = speedLimitMbps,
+                threads = threads,
+            },
             delta = new
             {
                 password = delta.Password,

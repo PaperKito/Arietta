@@ -200,6 +200,37 @@ public static class GachaStore
         DatabaseService.RemoveValue(ParamsKeyPrefix + playerId);
     }
 
+    public static List<GachaPlayerArchive> LoadPlayerArchives()
+    {
+        try
+        {
+            using var connection = DatabaseService.CreateConnection();
+            List<GachaPlayerArchive> result = [];
+            foreach (string id in connection
+                .Query<string>($"SELECT DISTINCT PlayerId FROM {DatabaseSchema.Tables.GachaLogItem} ORDER BY PlayerId;")
+                .ToList())
+            {
+                int count = connection.QueryFirstOrDefault<int>(
+                    $"SELECT COUNT(*) FROM {DatabaseSchema.Tables.GachaLogItem} WHERE PlayerId = @p;", new { p = id });
+                var last = connection.QueryFirstOrDefault<GachaArchiveRow>(
+                    $"SELECT Name, Time FROM {DatabaseSchema.Tables.GachaLogItem} WHERE PlayerId = @p ORDER BY Time DESC, rowid ASC LIMIT 1;",
+                    new { p = id });
+                result.Add(new GachaPlayerArchive
+                {
+                    PlayerId = id,
+                    Count = count,
+                    LastTime = last?.Time ?? "",
+                    LastItemName = last?.Name ?? "",
+                });
+            }
+            return result;
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
     private static void ImportLegacyIfNeeded(string playerId)
     {
         if (string.IsNullOrEmpty(playerId))
@@ -299,4 +330,25 @@ public static class GachaStore
         public int Count { get; set; }
         public string Time { get; set; } = "";
     }
+
+    private sealed class GachaArchiveRow
+    {
+        public string? Name { get; set; }
+        public string Time { get; set; } = "";
+    }
+}
+
+public sealed class GachaPlayerArchive
+{
+    public string PlayerId { get; set; } = "";
+
+    public int Count { get; set; }
+
+    public string LastTime { get; set; } = "";
+
+    public string LastItemName { get; set; } = "";
+
+    public string IconPath { get; set; } = "";
+
+    public bool IsSelected { get; set; }
 }

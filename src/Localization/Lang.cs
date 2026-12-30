@@ -334,6 +334,13 @@ public sealed class Lang : INotifyPropertyChanged
     public string GachaLogPage_CopyUrl => T();
     public string GachaLogPage_DeletePlayer => T();
     public string GachaLogPage_Delete => T();
+
+    public string GachaDeleteWindow_SelectText => T();
+    public string GachaDeleteWindow_Count => T();
+    public string GachaDeleteWindow_LastPull => T();
+    public string GachaDeleteWindow_LastPullTime => T();
+    public string GachaDeleteWindow_Name => T();
+    public string GachaDeleteWindow_DeleteConfirmText => T();
     public string GachaLogPage_Avg5 => T();
     public string GachaLogPage_Up => T();
     public string GachaLogPage_Stat => T();
@@ -344,12 +351,16 @@ public sealed class Lang : INotifyPropertyChanged
     public string GachaLogPage_UpdateAll => T();
     public string GachaLogPage_InputUrl => T();
     public string GachaLogPage_ViaCloudGame => T();
+    public string GachaLogPage_CloudDirect => T();
 
     public string CloudGame_Title => T();
 
     public string CloudGame_WindowTitle => T();
+
+    public string CloudGamePlay_Desc => T();
     public string CloudGame_Grab => T();
     public string CloudGame_StatusDefault => T();
+    public string CloudGame_StatusLoginTarget => T();
     public string CloudGame_StatusSessionReady => T();
     public string CloudGame_StatusGrabbing => T();
     public string CloudGame_StatusOk => T();
@@ -394,7 +405,6 @@ public sealed class Lang : INotifyPropertyChanged
     public string GachaLogPage_UpdateFailed => T();
     public string GachaLogPage_LogNotFound => T();
     public string GachaLogPage_UrlNotFound => T();
-    public string GachaLogPage_DeleteConfirmText => T();
     public string GachaLogPage_EmptyTitle => T();
     public string GachaLogPage_EmptyDesc => T();
 
@@ -462,7 +472,6 @@ public sealed class Lang : INotifyPropertyChanged
     public string SpaceCheck_ActualAvailable => T();
     public string SpaceCheck_Enough => T();
     public string SpaceCheck_Short => T();
-    public string SpaceCheck_SimEnough => T();
     public string SpaceCheck_MoveStaging => T();
     public string SpaceCheck_StagingDriveShort => T();
     public string SpaceCheck_MovingStaging => T();
@@ -1014,6 +1023,7 @@ public sealed class Lang : INotifyPropertyChanged
     public string CloudGame_ErrParse => T();
     public string CloudGame_ErrEmpty => T();
     public string CloudGame_ErrCode => T();
+    public string CloudGame_ErrAccountMismatch => T();
 
     public string GachaLogPage_ExportEmpty => T();
 

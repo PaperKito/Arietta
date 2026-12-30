@@ -8,6 +8,7 @@ using Arietta.Core;
 using Arietta.Features.Background;
 using Arietta.Features.DynamicBackground;
 using Arietta.Features.GameLauncher.GameUpdate;
+using Arietta.Features.GamePacks;
 using Arietta.Features.Screenshot;
 using Arietta.Helpers;
 using Arietta.Localization;
@@ -103,6 +104,8 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
 
     public string? InstallPath { get; set => SetProperty(ref field, value); }
     public bool UninstallAndRepairEnabled { get; set => SetProperty(ref field, value); }
+
+    public bool RepairEnabled { get; set => SetProperty(ref field, value); }
     public string? GameSize { get; set => SetProperty(ref field, value); }
     public string? UninstallError { get; set => SetProperty(ref field, value); }
 
@@ -565,12 +568,16 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         }
 
         UninstallAndRepairEnabled = exePath is not null && !IsPack;
+        RepairEnabled = exePath is not null;
         _enableBannerAndPost = GameNoticeSettings.ShowBannerAndPost;
         OnPropertyChanged(nameof(EnableBannerAndPost));
         _showVersionPoster = GameRegistry.IsDynBgSloganShown(CurrentGameBiz);
         OnPropertyChanged(nameof(EnableShowVersionPoster));
         _bannerScaleUpMode = GameNoticeSettings.ScaleUpOnHover ? 0 : 1;
         OnPropertyChanged(nameof(BannerScaleUpMode));
+
+        _qualityPercent = DynamicBackgroundStore.ParseQualityPercent(AppConfig.GetConfig(DynamicBackgroundStore.QualityConfigKey));
+        OnPropertyChanged(nameof(BgQualityIndex));
 
         CustomBg = AppConfig.GetConfig(GameRegistry.GetCustomBgConfigKey(CurrentEntry));
         _enableCustomBg = AppConfig.GetConfig(GameRegistry.GetEnableCustomBgConfigKey(CurrentEntry)) switch
@@ -581,6 +588,8 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
             _ => CustomBg is { Length: > 0 } && File.Exists(CustomBg),
         };
         OnPropertyChanged(nameof(EnableCustomBg));
+
+        RefreshCustomBgPreview();
         _videoBgVolume = DynamicBackgroundHost.GetConfiguredVolume();
         VideoBgVolumeButtonIcon = _videoBgVolume <= 0 ? "\uE74F" : "\uE767";
         OnPropertyChanged(nameof(VideoBgVolume));
@@ -589,8 +598,6 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
 
         _fpsCapValue = fpsCap is >= 10 and <= 60 ? fpsCap : 30;
         Box_FpsCap.Value = _fpsCapValue;
-        _qualityPercent = DynamicBackgroundStore.ParseQualityPercent(AppConfig.GetConfig(DynamicBackgroundStore.QualityConfigKey));
-        OnPropertyChanged(nameof(BgQualityIndex));
         _pauseOnGameRun = AppConfig.GetConfig(DynamicBackgroundStore.PauseOnGameConfigKey) != "0";
         OnPropertyChanged(nameof(PauseOnGameRun));
 
@@ -777,6 +784,7 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         }
         InstallPath = path;
         UninstallAndRepairEnabled = !IsPack;
+        RepairEnabled = true;
         UpdateRepairEnabledForTier();
         _ = UpdateGameSizeAsync(path);
     }
@@ -926,6 +934,7 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         }
         InstallPath = null;
         UninstallAndRepairEnabled = false;
+        RepairEnabled = false;
         GameSize = null;
         SetUninstallScreenshotCount(0);
         Grid_UninstallWarning.Visibility = Visibility.Collapsed;
@@ -1007,6 +1016,16 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
         if (GameUpdateSession.Current.IsBusy)
         {
             _logger.LogWarning("Repair rejected: session busy {Biz}", CurrentGameBiz);
+            InAppToast.MainWindow?.Warning(Lang.Instance.RepairConfirmDialog_Busy);
+            return;
+        }
+
+        if (IsPack)
+        {
+            if (PackGameUpdateService.StartRepair(CurrentEntry))
+            {
+                return;
+            }
             InAppToast.MainWindow?.Warning(Lang.Instance.RepairConfirmDialog_Busy);
             return;
         }
@@ -1187,7 +1206,7 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
     private void HideRepairProgress()
     {
         Panel_RepairProgress.Visibility = Visibility.Collapsed;
-        Button_RepairGame.Visibility = UninstallAndRepairEnabled ? Visibility.Visible : Visibility.Collapsed;
+        Button_RepairGame.Visibility = RepairEnabled ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ResetRepairUi()
@@ -1200,7 +1219,7 @@ public sealed partial class GameLauncherSettingDialog : ContentDialog
     {
         Panel_RepairProgress.Visibility = Visibility.Collapsed;
         Button_StartRepairing.Visibility = Visibility.Collapsed;
-        Button_RepairGame.Visibility = UninstallAndRepairEnabled ? Visibility.Visible : Visibility.Collapsed;
+        Button_RepairGame.Visibility = RepairEnabled ? Visibility.Visible : Visibility.Collapsed;
         TextBlock_RepairError.Text = message;
         TextBlock_RepairError.Visibility = Visibility.Visible;
     }

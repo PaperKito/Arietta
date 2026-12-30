@@ -330,70 +330,7 @@ public sealed class GameUpdateSession
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    public async Task SimulateApplyProgressAsync(GameBiz biz)
-    {
-        const int moveFiles = 4;
-        const int groups = 75;
-        const int units = moveFiles + groups;
-        const long totalBytes = 27L * 1024 * 1024 * 1024;
-        if (!Begin(biz, GameUpdateService.UpdateKind.Update, "DEBUG", totalBytes))
-        {
-            AppConfig.GetLogger<GameUpdateSession>().LogWarning("Fake apply progress: another session is busy, skipped");
-            return;
-        }
-        CancellationToken ct = _cts?.Token ?? CancellationToken.None;
-        try
-        {
 
-            for (int i = 0; i <= moveFiles; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                OnProgress(new GameDownloadProgress
-                {
-                    Phase = DownloadPhase.Applying,
-                    CompletedFiles = i,
-                    TotalFiles = moveFiles,
-                    ReceivedBytes = (long)(totalBytes * 0.07 * i / moveFiles),
-                    TotalBytes = totalBytes,
-                    SpeedBytesPerSec = 540L * 1024 * 1024,
-                    OverallProgress = (double)i / units,
-                });
-                await Task.Delay(400, ct);
-            }
-
-            for (int i = 0; i <= groups; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                OnProgress(new GameDownloadProgress
-                {
-                    Phase = DownloadPhase.Patching,
-                    CompletedFiles = i,
-                    TotalFiles = groups,
-                    ReceivedBytes = (long)(totalBytes * (0.07 + 0.93 * (double)i / groups)),
-                    TotalBytes = totalBytes,
-                    SpeedBytesPerSec = 300L * 1024 * 1024,
-                    OverallProgress = (double)(moveFiles + i) / units,
-                });
-                await Task.Delay(220, ct);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-
-        }
-        finally
-        {
-            lock (_gate)
-            {
-                IsBusy = false;
-                _cts?.Dispose();
-                _cts = null;
-            }
-            IsApplying = false;
-            IsPausing = false;
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-    }
 
 
     public static string FormatSize(long bytes)

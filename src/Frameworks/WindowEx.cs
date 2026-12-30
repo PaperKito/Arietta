@@ -2,6 +2,7 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using Vanara.PInvoke;
 using Windows.Graphics;
@@ -169,6 +170,24 @@ public abstract partial class WindowEx : Window
         {
             AppWindow.TitleBar.SetDragRectangles(value);
         }
+    }
+
+    protected void SetWindowIcon(string iconRelativePath)
+    {
+        try
+        {
+            string iconPath = Path.IsPathRooted(iconRelativePath)
+                ? iconRelativePath
+                : Path.Combine(AppContext.BaseDirectory, iconRelativePath);
+            if (!File.Exists(iconPath)) return;
+            var source = new SafeResourceId(iconPath);
+            const User32.LoadImageOptions flags = User32.LoadImageOptions.LR_LOADFROMFILE | User32.LoadImageOptions.LR_SHARED;
+            nint small = User32.LoadImage(HINSTANCE.NULL, source, User32.LoadImageType.IMAGE_ICON, 16, 16, flags);
+            nint big = User32.LoadImage(HINSTANCE.NULL, source, User32.LoadImageType.IMAGE_ICON, 32, 32, flags);
+            if (small != 0) User32.SendMessage(WindowHandle, (uint)User32.WindowMessage.WM_SETICON, (nint)0, small);
+            if (big != 0) User32.SendMessage(WindowHandle, (uint)User32.WindowMessage.WM_SETICON, (nint)1, big);
+        }
+        catch { }
     }
 
 

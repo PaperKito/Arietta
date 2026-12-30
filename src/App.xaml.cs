@@ -79,14 +79,6 @@ public partial class App : Application
 
         _ = Features.GamePacks.PackUpdateCheckService.RunStartupCheckAsync();
 
-        if (AppConfig.CommandLineArgs.Contains("--fake-space-check")
-            || Features.GameLauncher.SpaceCheckDialog.HasSimConfig())
-        {
-            var spaceTimer = new System.Timers.Timer(1500) { AutoReset = false };
-            spaceTimer.Elapsed += (_, _) => _uiDispatcherQueue.TryEnqueue(ShowSpaceCheckSim);
-            spaceTimer.Start();
-        }
-
         _ = Features.KuroBbs.KuroBbsAutoSignService.RunDailyOnceAsync();
 
         _ = Features.GamePacks.GamePackCommunityAutoSignService.RunDailyOnceAsync();
@@ -339,32 +331,7 @@ public partial class App : Application
         });
     }
 
-    private void ShowSpaceCheckSim()
-    {
-        try
-        {
-            var cfg = Features.GameLauncher.SpaceCheckDialog.LoadConfig();
-            if (cfg.Enough && !cfg.ForceShow)
-            {
-                AppConfig.GetLogger<App>().LogInformation(
-                    "Space check sim: enough ({Available}GB >= {Required}GB), no dialog",
-                    cfg.AvailableGB, cfg.RequiredGB);
-                Arietta.Helpers.InAppToast.MainWindow?.Information(
-                    Arietta.Localization.Lang.Instance.SpaceCheck_SimEnough);
-                return;
-            }
-            var dialog = new Features.GameLauncher.SpaceCheckDialog
-            {
-                XamlRoot = ((FrameworkElement)m_MainWindow.Content).XamlRoot,
-            };
-            _ = dialog.ShowAsync();
-        }
-        catch (Exception ex)
-        {
-            AppConfig.GetLogger<App>().LogWarning(ex, "Failed to show space check sim dialog");
-            Arietta.Helpers.InAppToast.MainWindow?.Error(ex, "Space check sim");
-        }
-    }
+
 
 
     public void EnsureMainWindow()

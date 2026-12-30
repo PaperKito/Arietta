@@ -101,6 +101,8 @@ public sealed class GamePack
 
     public GamePackUpdate? Update { get; set; }
 
+    public GamePackCloudGame? CloudGame { get; set; }
+
     public Dictionary<string, string>? Strings { get; set; }
 
     public GamePackSettings? Settings { get; set; }
@@ -252,6 +254,10 @@ public sealed class GamePack
             if (server.Strings is { } strings)
             {
                 variant.Strings = strings;
+            }
+            if (server.CloudGame is { } cloud)
+            {
+                variant.CloudGame = cloud;
             }
             variants.Add(variant);
         }
@@ -574,6 +580,17 @@ public sealed class GamePackServer
     public GamePackProvider? Provider { get; set; }
 
     public Dictionary<string, string>? Strings { get; set; }
+
+    public GamePackCloudGame? CloudGame { get; set; }
+}
+
+public sealed class GamePackCloudGame
+{
+    public string? Url { get; set; }
+
+    public string? Icon { get; set; }
+
+    public string? ButtonIcon { get; set; }
 }
 
 

@@ -7,6 +7,7 @@ using Arietta.Frameworks;
 using Arietta.Localization;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Windows.Graphics;
@@ -20,21 +21,32 @@ public sealed partial class CloudGameWindow : WindowEx
 
     private readonly Func<GachaParams, Task> _onGrabbed;
 
+    private readonly string? _targetPlayerId;
+
+    private readonly CloudGameWindowMode _mode;
+
     private string? _capturedCookie;
     private string? _capturedXToken;
     private string? _capturedTraceId;
+
+    private bool _autoImporting;
 
     private bool _grabbing;
 
     private bool _closed;
 
 
-    public CloudGameWindow(Func<GachaParams, Task> onGrabbed)
+    public CloudGameWindow(Func<GachaParams, Task> onGrabbed, string? targetPlayerId = null,
+        CloudGameWindowMode mode = CloudGameWindowMode.ManualGrab)
     {
         _onGrabbed = onGrabbed;
+        _targetPlayerId = targetPlayerId;
+        _mode = mode;
         this.InitializeComponent();
 
         Title = Lang.Instance.CloudGame_WindowTitle;
+
+        SetWindowIcon(Path.Combine("Assets", "Image", "Game", "gameicon_cloudgame.ico"));
 
         SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();
 
@@ -44,12 +56,22 @@ public sealed partial class CloudGameWindow : WindowEx
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AdaptTitleBarButtonColorToActuallTheme();
         CenterInScreen(1180, 780);
+
+        Button_Grab.Visibility = _mode == CloudGameWindowMode.ManualGrab ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!string.IsNullOrEmpty(_targetPlayerId))
+        {
+            SetTargetUidPrompt(_targetPlayerId);
+        }
+        else
+        {
+            SetStatus(Lang.Instance.CloudGame_StatusDefault, false);
+        }
         RootGrid.Loaded += (_, _) =>
         {
             AdaptTitleBarButtonColorToActuallTheme();
             UpdateDragRectangles();
         };
-
         AppTitleBar.SizeChanged += (_, _) => UpdateDragRectangles();
         Button_Grab.SizeChanged += (_, _) => UpdateDragRectangles();
         AppWindow.Changed += (_, _) =>
@@ -80,32 +102,16 @@ public sealed partial class CloudGameWindow : WindowEx
             return;
         }
         int height = (int)(TitleBarHeight * UIScale);
-        if (height <= 0)
+
+        int grabWidth = Button_Grab.Visibility == Visibility.Visible
+            ? (int)(Button_Grab.ActualWidth * UIScale) + (int)(12 * UIScale)
+            : 0;
+        int split = (int)(AppTitleBar.ActualWidth * UIScale) - (int)(150 * UIScale) - grabWidth;
+        if (height <= 0 || split <= 0)
         {
             return;
         }
-        var rects = new List<RectInt32>();
-        double buttonLeft = double.NaN;
-        if (Button_Grab.ActualWidth > 0 && AppTitleBar.ActualWidth > 0)
-        {
-            try
-            {
-                buttonLeft = Button_Grab.TransformToVisual(null)
-                    .TransformPoint(new Windows.Foundation.Point(0, 0)).X;
-            }
-            catch
-            {
-
-            }
-        }
-        int split = double.IsNaN(buttonLeft)
-            ? (int)(AppTitleBar.ActualWidth * UIScale)
-            : (int)(buttonLeft * UIScale) - (int)(8 * UIScale);
-        if (split > 0)
-        {
-            rects.Add(new RectInt32(0, 0, split, height));
-        }
-        SetDragRectangles(rects.ToArray());
+        SetDragRectangles(new RectInt32(0, 0, split, height));
     }
 
 
@@ -125,7 +131,6 @@ public sealed partial class CloudGameWindow : WindowEx
         {
             AppConfig.GetLogger<CloudGameWindow>().LogError(e, "Failed to initialize WebView2");
             SetStatus(Lang.Instance.CloudGame_StatusNoRuntime, false);
-            Button_Grab.IsEnabled = false;
         }
     }
 
@@ -155,10 +160,23 @@ public sealed partial class CloudGameWindow : WindowEx
                         break;
                 }
             }
-            if (_capturedCookie is not null || _capturedXToken is not null)
+
+            bool hasCredential = _capturedCookie is not null || !string.IsNullOrWhiteSpace(_capturedXToken);
+            if (!hasCredential)
             {
-                DispatcherQueue.TryEnqueue(() =>
-                    SetStatus(Lang.Instance.CloudGame_StatusSessionReady, false));
+                return;
+            }
+
+            CloudGameSession.Update(_capturedCookie, _capturedXToken, _capturedTraceId);
+            if (_mode == CloudGameWindowMode.AutoImport && !string.IsNullOrWhiteSpace(_capturedXToken))
+            {
+
+                DispatcherQueue.TryEnqueue(async () => await TryAutoImportAsync(sender));
+            }
+            else
+            {
+
+                DispatcherQueue.TryEnqueue(() => SetStatus(Lang.Instance.CloudGame_StatusSessionReady, false));
             }
         }
         catch (Exception e)
@@ -167,10 +185,9 @@ public sealed partial class CloudGameWindow : WindowEx
         }
     }
 
-
     private async void Grab_Click(object sender, RoutedEventArgs e)
     {
-        if (_grabbing)
+        if (_grabbing || _closed)
         {
             return;
         }
@@ -195,7 +212,13 @@ public sealed partial class CloudGameWindow : WindowEx
             else
             {
 
-                var cookies = await Web.CoreWebView2.CookieManager.GetCookiesAsync("https://mc.kurogames.com/");
+                var core = Web.CoreWebView2;
+                if (core is null)
+                {
+                    SetStatus(Lang.Instance.CloudGame_StatusNoRuntime, true);
+                    return;
+                }
+                var cookies = await core.CookieManager.GetCookiesAsync("https://mc.kurogames.com/");
                 var dict = cookies.ToDictionary(c => c.Name, c => c.Value);
                 result = await CloudGameClient.TryBuildParamsAsync(dict);
             }
@@ -205,31 +228,98 @@ public sealed partial class CloudGameWindow : WindowEx
                 SetStatus(string.Format(Lang.Instance.CloudGame_StatusFailReason, result.Error ?? "未知原因"), true);
                 return;
             }
-
             SetStatus(string.Format(Lang.Instance.CloudGame_StatusOk, result.Params.PlayerId), false);
             Close();
             await _onGrabbed(result.Params);
         }
         catch (Exception ex)
         {
-            AppConfig.GetLogger<CloudGameWindow>().LogError(ex, "Failed to get cloud gaming launch link");
+            AppConfig.GetLogger<CloudGameWindow>().LogError(ex, "Failed to grab cloud gacha link");
             SetStatus(string.Format(Lang.Instance.CloudGame_StatusFailReason, ex.Message), true);
         }
         finally
         {
             _grabbing = false;
-            Button_Grab.IsEnabled = true;
-            GrabProgress.Visibility = Visibility.Collapsed;
-            GrabProgress.IsActive = false;
+            if (!_closed)
+            {
+                Button_Grab.IsEnabled = true;
+                GrabProgress.Visibility = Visibility.Collapsed;
+                GrabProgress.IsActive = false;
+            }
         }
     }
 
+    private async Task TryAutoImportAsync(CoreWebView2 core)
+    {
+        if (_autoImporting || _closed)
+        {
+            return;
+        }
+        _autoImporting = true;
+        try
+        {
+            var (parameters, error) = await CloudGameClient.TryBuildParamsWithCapturedHeadersAsync(
+                _capturedCookie, _capturedXToken, _capturedTraceId);
+            if (parameters is null)
+            {
+                SetStatus(string.Format(Lang.Instance.CloudGame_StatusFailReason, error ?? "未知原因"), true);
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(_targetPlayerId) && parameters.PlayerId != _targetPlayerId)
+            {
+                SetStatus(string.Format(Lang.Instance.CloudGame_ErrAccountMismatch, parameters.PlayerId, _targetPlayerId), true);
+                return;
+            }
+
+            await CloudGameLoginStore.SaveFromWebviewAsync(core, force: true);
+            SetStatus(string.Format(Lang.Instance.CloudGame_StatusOk, parameters.PlayerId), false);
+            Close();
+            await _onGrabbed(parameters);
+        }
+        catch (Exception ex)
+        {
+            AppConfig.GetLogger<CloudGameWindow>().LogError(ex, "Failed to auto import cloud gacha link");
+            SetStatus(string.Format(Lang.Instance.CloudGame_StatusFailReason, ex.Message), true);
+        }
+        finally
+        {
+            _autoImporting = false;
+        }
+    }
+
+    private void SetTargetUidPrompt(string uid)
+    {
+        string text = Lang.Instance.CloudGame_StatusLoginTarget;
+        int pos = text.IndexOf("{0}", StringComparison.Ordinal);
+        if (pos < 0)
+        {
+            SetStatus(text, false);
+            return;
+        }
+        StatusPrefix.Text = text[..pos];
+        StatusUid.Text = uid;
+        StatusSuffix.Text = text[(pos + 3)..];
+        var gray = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Gray);
+        StatusPrefix.Foreground = gray;
+        StatusSuffix.Foreground = gray;
+    }
 
     private void SetStatus(string message, bool isError)
     {
-        StatusText.Text = message;
-        StatusText.Foreground = isError
+        StatusPrefix.Text = message;
+        StatusUid.Text = "";
+        StatusSuffix.Text = "";
+        StatusPrefix.Foreground = isError
             ? new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.IndianRed)
             : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Gray);
     }
+}
+
+public enum CloudGameWindowMode
+{
+
+    ManualGrab,
+
+    AutoImport,
 }

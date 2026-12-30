@@ -3,11 +3,14 @@ using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Arietta.Core;
+using Arietta.Features.CloudGame;
 using Arietta.Features.Background;
 using Arietta.Features.DynamicBackground;
 using Arietta.Features.GameLauncher.GameUpdate;
 using Arietta.Features.GamePacks;
+using Arietta.Features.GachaLog;
 using Arietta.Features.PlayTime;
 using Arietta.Frameworks;
 using Arietta.Helpers;
@@ -136,10 +139,11 @@ public sealed partial class LauncherPage : PageBase
         if (!IsExternalGame)
         {
             GameAccountSwitcher.UpdateAccounts();
-            RefreshBriefingIcon();
-
-            TryPrefetchBriefing();
         }
+
+        RefreshBriefingIcon();
+
+        TryPrefetchBriefing();
         InitializeBackgroundSwitcher();
         _ = RefreshUpdateStateAsync();
     }
@@ -175,6 +179,12 @@ public sealed partial class LauncherPage : PageBase
     {
         try
         {
+
+            if (IsExternalGame && DailyBriefingPanel.SupportsPack(CurrentPack))
+            {
+                Image_BriefingIcon.Source = DailyBriefingPanel.IconSourceForPack(CurrentPack!);
+                return;
+            }
             Image_BriefingIcon.Source = DailyBriefingPanel.IconSource(CurrentGameBiz);
         }
         catch { }
@@ -186,6 +196,13 @@ public sealed partial class LauncherPage : PageBase
         try
         {
 
+            if (IsExternalGame && DailyBriefingPanel.SupportsPack(CurrentPack))
+            {
+                await DailyBriefingPanel.ShowPackAsync(Button_DailyBriefing, CurrentPack!);
+                RefreshBriefingIcon();
+                return;
+            }
+
             await DailyBriefingPanel.ShowAsync(Button_DailyBriefing, CurrentGameBiz, GameAccountSwitcher.SelectAccount);
 
             RefreshBriefingIcon();
@@ -196,16 +213,74 @@ public sealed partial class LauncherPage : PageBase
         }
     }
 
+    private CloudGameLaunch? ResolveCloudGame()
+    {
+        if (!IsExternalGame)
+        {
+            return CurrentGameBiz == GameBiz.WutheringWaves
+                ? new CloudGameLaunch(
+                    CloudGameClient.CloudPlayPage,
+                    Lang.Instance.CloudGame_WindowTitle,
+                    "Assets/Image/Game/gameicon_cloudgame.ico",
+                    CaptureHeaders: true)
+                : null;
+        }
+        GamePack? pack = CurrentPack;
+        GamePackCloudGame? cloud = pack?.CloudGame;
+        if (pack is null || cloud is null || string.IsNullOrWhiteSpace(cloud.Url))
+        {
+            return null;
+        }
+        return new CloudGameLaunch(
+            cloud.Url.Trim(),
+            Lang.Instance.CloudGame_WindowTitle,
+            pack.ResolveAssetPath(cloud.Icon) ?? "Assets/Image/Game/gameicon_cloudgame.ico",
+            CaptureHeaders: false);
+    }
+
+    private void RefreshCloudGameIcon()
+    {
+        try
+        {
+            string? custom = null;
+            if (IsExternalGame && CurrentPack is { CloudGame: { } cloud } pack)
+            {
+                custom = pack.ResolveAssetPath(cloud.ButtonIcon)
+                    ?? pack.ResolveAssetPath(cloud.Icon);
+            }
+            Image_CloudGameIcon.Source = custom is not null
+                ? new BitmapImage(new Uri(custom)) { CreateOptions = BitmapCreateOptions.IgnoreImageCache }
+                : new BitmapImage(new Uri("ms-appx:///Assets/Image/Game/gameicon_cloudgame.png"));
+        }
+        catch
+        {
+
+        }
+    }
+
+    private void Button_CloudGamePlay_Click(object sender, RoutedEventArgs e)
+    {
+        if (ResolveCloudGame() is { } launch)
+        {
+            CloudGamePlayWindow.Open(launch);
+        }
+    }
+
     private void ApplyPackMode()
     {
         bool external = IsExternalGame;
-        Visibility vis = external ? Visibility.Collapsed : Visibility.Visible;
         try
         {
 
             GameAccountSwitcher.Visibility = external && CurrentPack?.Capabilities.Accounts != true
                 ? Visibility.Collapsed : Visibility.Visible;
-            Button_DailyBriefing.Visibility = vis;
+
+            Button_DailyBriefing.Visibility = external && !DailyBriefingPanel.SupportsPack(CurrentPack)
+                ? Visibility.Collapsed : Visibility.Visible;
+
+            Button_CloudGamePlay.Visibility = ResolveCloudGame() is not null
+                ? Visibility.Visible : Visibility.Collapsed;
+            RefreshCloudGameIcon();
 
             Button_PlayTime.Visibility = Visibility.Visible;
 
@@ -375,21 +450,6 @@ public sealed partial class LauncherPage : PageBase
         InitializeBackgroundSwitcher();
 
         TryPrefetchBriefing();
-
-        if (AppConfig.CommandLineArgs.Contains("--fake-apply-progress") && !s_fakeApplyStarted)
-        {
-            s_fakeApplyStarted = true;
-            _ = SimulateApplyProgressForDebugAsync();
-        }
-    }
-
-
-    private static bool s_fakeApplyStarted;
-
-    private async Task SimulateApplyProgressForDebugAsync()
-    {
-        await Task.Delay(3000);
-        await GameUpdateSession.Current.SimulateApplyProgressAsync(CurrentGameBiz);
     }
 
     private void TryPrefetchBriefing(GameBiz? biz = null)
@@ -397,6 +457,21 @@ public sealed partial class LauncherPage : PageBase
         var target = biz ?? CurrentGameBiz;
         try
         {
+
+            if (IsExternalGame && DailyBriefingPanel.SupportsPack(CurrentPack))
+            {
+                GamePack? prefetchPack = CurrentPack;
+                _ = DailyBriefingPanel.PrefetchPackAsync(prefetchPack!, () =>
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+
+                        if (ReferenceEquals(CurrentPack, prefetchPack))
+                        {
+                            RefreshBriefingIcon();
+                        }
+                    }));
+                return;
+            }
             var account = GameAccountSwitcher.SelectAccount;
             if (account is null)
             {
@@ -714,6 +789,17 @@ public sealed partial class LauncherPage : PageBase
             RenderUpdateSession(GameUpdateSession.Current);
             return;
         }
+
+        if (HasNoConfiguredExe())
+        {
+            _checkingUpdate = false;
+            _updateState = null;
+
+            Button_PreDownload.Visibility = Visibility.Collapsed;
+            Popup_PreDownloadProgress.IsOpen = false;
+            UpdateGameState();
+            return;
+        }
         if (ApplyKnownUpdateState())
         {
             _checkingUpdate = false;
@@ -726,6 +812,14 @@ public sealed partial class LauncherPage : PageBase
 
         Button_PreDownload.Visibility = Visibility.Collapsed;
         Popup_PreDownloadProgress.IsOpen = false;
+    }
+
+    private bool HasNoConfiguredExe()
+    {
+
+        string? exe = (IsExternalGame ? null : GameRegistry.GetEnabledThirdPartyToolPath(CurrentGameBiz))
+                      ?? GameRegistry.GetConfiguredExePath(ViewHost.MainView.CurrentGameEntry);
+        return string.IsNullOrWhiteSpace(exe) || !File.Exists(exe);
     }
 
     private bool ApplyKnownUpdateState()
@@ -767,6 +861,12 @@ public sealed partial class LauncherPage : PageBase
     {
         var biz = CurrentGameBiz;
         string keyAtStart = CurrentGameKey;
+
+        if (HasNoConfiguredExe())
+        {
+            LeaveCheckingState();
+            return;
+        }
         try
         {
             GameUpdateService.GameUpdateState? state;

@@ -238,21 +238,41 @@
                                    CurrentGameBiz="{x:Bind CurrentGameBiz}"
                                    CurrentPack="{x:Bind CurrentPack, Mode=OneWay}" />
 
-        <Button x:Name="Button_DailyBriefing"
-                Width="40"
-                Height="40"
-                Margin="4"
-                Padding="0"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Top"
-                BorderThickness="0"
-                Click="Button_DailyBriefing_Click"
-                CornerRadius="8"
-                Style="{ThemeResource DateTimePickerFlyoutButtonStyle}"
-                ToolTipService.ToolTip="{x:Bind lang:Lang.Instance.DailyBriefing_Desc, Mode=OneWay}">
-            <Image x:Name="Image_BriefingIcon"
-                   Source="ms-appx:///Assets/Image/Common/1789406285416.png" />
-        </Button>
+        <StackPanel Margin="4"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Spacing="4">
+
+            <Button x:Name="Button_DailyBriefing"
+                    Width="40"
+                    Height="40"
+                    Padding="0"
+                    BorderThickness="0"
+                    Click="Button_DailyBriefing_Click"
+                    CornerRadius="8"
+                    Style="{ThemeResource DateTimePickerFlyoutButtonStyle}"
+                    ToolTipService.ToolTip="{x:Bind lang:Lang.Instance.DailyBriefing_Desc, Mode=OneWay}">
+                <Image x:Name="Image_BriefingIcon"
+                       Source="ms-appx:///Assets/Image/Common/1789406285416.png" />
+            </Button>
+
+            <Button x:Name="Button_CloudGamePlay"
+                    Width="40"
+                    Height="40"
+                    Padding="0"
+                    BorderThickness="0"
+                    Click="Button_CloudGamePlay_Click"
+                    CornerRadius="8"
+                    Style="{ThemeResource DateTimePickerFlyoutButtonStyle}"
+                    ToolTipService.ToolTip="{x:Bind lang:Lang.Instance.CloudGamePlay_Desc, Mode=OneWay}"
+                    Visibility="Collapsed">
+                <Image x:Name="Image_CloudGameIcon"
+                       Width="28"
+                       Height="28"
+                       Source="ms-appx:///Assets/Image/Game/gameicon_cloudgame.png" />
+            </Button>
+
+        </StackPanel>
 
         <local:GameBannerAndPost x:Name="BannerAndPost"
                                  Margin="40,0,0,40"
